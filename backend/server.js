@@ -1,6 +1,8 @@
 const express = require("express");
 const dotenv = require("dotenv");
 const cors = require("cors");
+const mongoose = require("mongoose");
+const connectDB = require("./config/db");
 
 // Load environment variables
 dotenv.config();
@@ -24,18 +26,28 @@ app.get("/", (req, res) => {
 
 // Health check endpoint
 app.get("/api/health", (req, res) => {
-    res.status(200).json({
-        success: true,
-        status: "UP",
+    const isConnected = mongoose.connection.readyState === 1;
+
+    res.status(isConnected ? 200 : 503).json({
+        success: isConnected,
+        status: isConnected ? "UP" : "DOWN",
         service: "CeylonCart Backend",
+        database: isConnected ? "Connected" : "Disconnected",
         timestamp: new Date().toISOString()
     });
 });
 
-// Start server
+// Server configuration
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-    console.log(`CeylonCart server running on port ${PORT}`);
-    console.log(`http://localhost:${PORT}`);
-});
+// Connect database and start server
+const startServer = async () => {
+    await connectDB();
+
+    app.listen(PORT, () => {
+        console.log(`CeylonCart server running on port ${PORT}`);
+        console.log(`http://localhost:${PORT}`);
+    });
+};
+
+startServer();
