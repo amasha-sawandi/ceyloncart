@@ -196,6 +196,39 @@ const loginUser = async (req, res) => {
         });
     }
 };
+// ==========================================
+// Get Current User Profile
+// GET /api/auth/me
+// ==========================================
+
+const getMe = async (req, res) => {
+    try {
+        const user = req.user;
+
+        return res.status(200).json({
+            success: true,
+            user: {
+                id: user._id,
+                name: user.name,
+                email: user.email,
+                phone: user.phone,
+                role: user.role,
+                profileImage: user.profileImage,
+                isActive: user.isActive,
+                isVerified: user.isVerified,
+                createdAt: user.createdAt
+            }
+        });
+
+    } catch (error) {
+        console.error("Profile error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Server error"
+        });
+    }
+};
 
 
 // ==========================================
@@ -204,5 +237,6 @@ const loginUser = async (req, res) => {
 
 module.exports = {
     registerUser,
-    loginUser
+    loginUser,
+    getMe
 };
