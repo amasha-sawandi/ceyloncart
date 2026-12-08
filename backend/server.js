@@ -3,6 +3,8 @@ const dotenv = require("dotenv");
 const cors = require("cors");
 const mongoose = require("mongoose");
 const connectDB = require("./config/db");
+const authRoutes = require("./routes/authRoutes");
+
 
 // Load environment variables
 dotenv.config();
@@ -13,6 +15,7 @@ const app = express();
 // Middleware
 app.use(cors());
 app.use(express.json());
+app.use("/api/auth", authRoutes);
 app.use(express.urlencoded({ extended: true }));
 
 // Root endpoint
