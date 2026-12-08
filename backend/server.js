@@ -2,23 +2,42 @@ const express = require("express");
 const dotenv = require("dotenv");
 const cors = require("cors");
 const mongoose = require("mongoose");
+
 const connectDB = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
+const categoryRoutes = require("./routes/categoryRoutes");
 
+// ==========================================
+// Load Environment Variables
+// ==========================================
 
-// Load environment variables
 dotenv.config();
 
-// Initialize Express application
+// ==========================================
+// Initialize Express Application
+// ==========================================
+
 const app = express();
 
+// ==========================================
 // Middleware
+// ==========================================
+
 app.use(cors());
 app.use(express.json());
-app.use("/api/auth", authRoutes);
 app.use(express.urlencoded({ extended: true }));
 
-// Root endpoint
+// ==========================================
+// API Routes
+// ==========================================
+
+app.use("/api/auth", authRoutes);
+app.use("/api/categories", categoryRoutes);
+
+// ==========================================
+// Root Endpoint
+// ==========================================
+
 app.get("/", (req, res) => {
     res.status(200).json({
         success: true,
@@ -27,30 +46,74 @@ app.get("/", (req, res) => {
     });
 });
 
-// Health check endpoint
+// ==========================================
+// Health Check Endpoint
+// ==========================================
+
 app.get("/api/health", (req, res) => {
     const isConnected = mongoose.connection.readyState === 1;
 
     res.status(isConnected ? 200 : 503).json({
         success: isConnected,
-        status: isConnected ? "UP" : "DOWN",
-        service: "CeylonCart Backend",
-        database: isConnected ? "Connected" : "Disconnected",
+        message: isConnected
+            ? "CeylonCart API is running"
+            : "Database unavailable",
+        database: isConnected
+            ? "Connected"
+            : "Disconnected",
         timestamp: new Date().toISOString()
     });
 });
 
-// Server configuration
-const PORT = process.env.PORT || 5000;
+// ==========================================
+// 404 Route Handler
+// ==========================================
 
-// Connect database and start server
-const startServer = async () => {
-    await connectDB();
-
-    app.listen(PORT, () => {
-        console.log(`CeylonCart server running on port ${PORT}`);
-        console.log(`http://localhost:${PORT}`);
+app.use((req, res) => {
+    res.status(404).json({
+        success: false,
+        message: "Route not found"
     });
+});
+
+// ==========================================
+// Global Error Handler
+// ==========================================
+
+app.use((err, req, res, next) => {
+    console.error("Server error:", err.message);
+
+    const status = err.status === 400 ? 400 : 500;
+
+    res.status(status).json({
+        success: false,
+        message: status === 400
+            ? "Invalid request"
+            : "Internal server error"
+    });
+});
+
+// ==========================================
+// Start Server
+// ==========================================
+
+const PORT = process.env.PORT || 5001;
+
+const startServer = async () => {
+    try {
+        await connectDB();
+
+        app.listen(PORT, () => {
+            console.log(
+                `CeylonCart server running on port ${PORT}`
+            );
+            console.log(`http://localhost:${PORT}`);
+        });
+
+    } catch (error) {
+        console.error("Failed to start server:", error.message);
+        process.exit(1);
+    }
 };
 
 startServer();
