@@ -6,31 +6,57 @@ const Cart = require("../models/Cart");
 const Product = require("../models/Product");
 const Category = require("../models/Category");
 const User = require("../models/User");
+const Payment = require("../models/Payment");
 
-// Shipping fee per seller (LKR)
+const {
+  createCODPayments,
+  syncOrderPaymentStatus
+} = require("../services/paymentService");
+
+// ==========================================
+// CONSTANTS
+// ==========================================
+
 const SHIPPING_FEE = 350;
 
-// Generate unique order number
-const generateOrderNumber = () => {
-  const date = new Date()
-    .toISOString()
-    .slice(0, 10)
-    .replace(/-/g, "");
+const ORDER_STATUSES = [
+  "pending",
+  "confirmed",
+  "processing",
+  "partially_shipped",
+  "shipped",
+  "partially_delivered",
+  "delivered",
+  "partially_cancelled",
+  "cancelled",
+  "completed"
+];
 
-  const random = crypto
-    .randomBytes(8)
-    .toString("hex")
-    .toUpperCase();
+const SELLER_ORDER_STATUSES = [
+  "pending",
+  "confirmed",
+  "processing",
+  "shipped",
+  "delivered",
+  "cancelled"
+];
 
-  return `CC-${date}-${random}`;
-};
+const PAYMENT_STATUSES = [
+  "pending",
+  "paid",
+  "failed",
+  "partially_refunded",
+  "refunded"
+];
 
-// Validate MongoDB ID
+// ==========================================
+// HELPER FUNCTIONS
+// ==========================================
+
 const isValidId = (id) => {
   return mongoose.isObjectIdOrHexString(id);
 };
 
-// Convert price to minor currency units
 const toCents = (amount) => {
   return Math.round(amount * 100);
 };
@@ -39,14 +65,12 @@ const fromCents = (amount) => {
   return amount / 100;
 };
 
-// Create custom error
 const createError = (message, statusCode) => {
   const error = new Error(message);
   error.statusCode = statusCode;
   return error;
 };
 
-// Handle errors
 const handleError = (res, error) => {
   if (error.statusCode) {
     return res.status(error.statusCode).json({
@@ -61,7 +85,7 @@ const handleError = (res, error) => {
   ) {
     return res.status(409).json({
       success: false,
-      message: "Order conflict. Please refresh and try again"
+      message: "Order data changed. Please try again."
     });
   }
 
@@ -75,22 +99,106 @@ const handleError = (res, error) => {
     });
   }
 
-  console.error("Order operation failed:", error.name);
+  console.error("Order error:", error.name);
 
   return res.status(500).json({
     success: false,
-    message: "Something went wrong"
+    message: "Internal server error"
   });
 };
 
-// Validate shipping address
+// ==========================================
+// GENERATE ORDER NUMBER
+// ==========================================
+
+const generateOrderNumber = () => {
+  const date = new Date()
+    .toISOString()
+    .slice(0, 10)
+    .replace(/-/g, "");
+
+  const random = crypto
+    .randomBytes(8)
+    .toString("hex")
+    .toUpperCase();
+
+  return `CC-${date}-${random}`;
+};
+
+// ==========================================
+// PAGINATION
+// ==========================================
+
+const validatePagination = (page, limit) => {
+  if (
+    typeof page !== "string" ||
+    typeof limit !== "string" ||
+    !/^\d+$/.test(page) ||
+    !/^\d+$/.test(limit)
+  ) {
+    throw createError(
+      "Invalid pagination parameters",
+      400
+    );
+  }
+
+  const currentPage = Number(page);
+  const pageLimit = Number(limit);
+
+  if (
+    !Number.isSafeInteger(currentPage) ||
+    currentPage < 1 ||
+    currentPage > 100000 ||
+    !Number.isSafeInteger(pageLimit) ||
+    pageLimit < 1 ||
+    pageLimit > 100
+  ) {
+    throw createError(
+      "Invalid pagination parameters",
+      400
+    );
+  }
+
+  return {
+    currentPage,
+    pageLimit,
+    skip: (currentPage - 1) * pageLimit
+  };
+};
+
+const buildPagination = (
+  totalOrders,
+  currentPage,
+  pageLimit
+) => {
+  const totalPages = Math.ceil(
+    totalOrders / pageLimit
+  );
+
+  return {
+    currentPage,
+    totalPages,
+    totalOrders,
+    limit: pageLimit,
+    hasNextPage: currentPage < totalPages,
+    hasPreviousPage: currentPage > 1
+  };
+};
+
+// ==========================================
+// VALIDATE SHIPPING ADDRESS
+// ==========================================
+
 const validateShippingAddress = (address) => {
   if (
     !address ||
     typeof address !== "object" ||
     Array.isArray(address)
   ) {
-    return false;
+    throw createError(
+      "Shipping address is required",
+      400
+    );
   }
 
   const requiredFields = [
@@ -106,9 +214,12 @@ const validateShippingAddress = (address) => {
     if (
       typeof address[field] !== "string" ||
       !address[field].trim() ||
-      address[field].length > 200
+      address[field].trim().length > 200
     ) {
-      return false;
+      throw createError(
+        `Invalid shipping address field: ${field}`,
+        400
+      );
     }
   }
 
@@ -119,93 +230,159 @@ const validateShippingAddress = (address) => {
       address.addressLine2.length > 200
     )
   ) {
-    return false;
+    throw createError(
+      "Invalid address line 2",
+      400
+    );
   }
 
-  const phonePattern = /^(?:\+94|0)7\d{8}$/;
+  const phoneRegex = /^(?:\+94|0)7\d{8}$/;
 
-  if (!phonePattern.test(address.phone.trim())) {
-    return false;
+  if (!phoneRegex.test(address.phone.trim())) {
+    throw createError(
+      "Invalid Sri Lankan phone number",
+      400
+    );
   }
 
   if (!/^\d{5}$/.test(address.postalCode.trim())) {
-    return false;
+    throw createError(
+      "Invalid postal code",
+      400
+    );
   }
 
   if (
     address.country !== undefined &&
     address.country !== "Sri Lanka"
   ) {
-    return false;
+    throw createError(
+      "Only Sri Lankan shipping addresses are supported",
+      400
+    );
   }
-
-  return true;
 };
 
 // ==========================================
-// CREATE ORDER FROM SHOPPING CART
+// CALCULATE MAIN ORDER STATUS
+// ==========================================
+
+const calculateOrderStatus = (sellerOrders) => {
+  const statuses = sellerOrders.map(
+    item => item.status
+  );
+
+  if (statuses.every(s => s === "cancelled")) {
+    return "cancelled";
+  }
+
+  if (statuses.some(s => s === "cancelled")) {
+    return "partially_cancelled";
+  }
+
+  if (statuses.every(s => s === "delivered")) {
+    return "delivered";
+  }
+
+  if (statuses.some(s => s === "delivered")) {
+    return "partially_delivered";
+  }
+
+  if (statuses.every(s => s === "shipped")) {
+    return "shipped";
+  }
+
+  if (statuses.some(s => s === "shipped")) {
+    return "partially_shipped";
+  }
+
+  if (statuses.some(s => s === "processing")) {
+    return "processing";
+  }
+
+  if (statuses.every(s => s === "confirmed")) {
+    return "confirmed";
+  }
+
+  return "pending";
+};
+
+// ==========================================
+// FORMAT SELLER ORDER
+// ==========================================
+
+const formatSellerOrder = (order, sellerId) => {
+  const sellerOrders = order.sellerOrders.filter(
+    item =>
+      item.seller.toString() === sellerId.toString()
+  );
+
+  return {
+    _id: order._id,
+    orderNumber: order.orderNumber,
+    shippingAddress: order.shippingAddress,
+    paymentMethod: order.paymentMethod,
+    paymentStatus: order.paymentStatus,
+    currency: order.currency,
+    sellerOrders,
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt
+  };
+};
+
+// ==========================================
+// CREATE ORDER - CUSTOMER
 // ==========================================
 
 const createOrder = async (req, res) => {
-  const {
-    shippingAddress,
-    paymentMethod = "cod",
-    notes = ""
-  } = req.body || {};
-
-  // Validate shipping address
-  if (!validateShippingAddress(shippingAddress)) {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid or incomplete shipping address"
-    });
-  }
-
-  // Only COD until payment gateway integration
-  if (paymentMethod !== "cod") {
-    return res.status(400).json({
-      success: false,
-      message: "Only Cash on Delivery is currently supported"
-    });
-  }
-
-  // Validate order notes
-  if (
-    typeof notes !== "string" ||
-    notes.length > 500
-  ) {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid order notes"
-    });
-  }
-
   let session;
   let createdOrder;
 
   try {
+    const {
+      shippingAddress,
+      paymentMethod = "cod",
+      notes = ""
+    } = req.body;
+
+    validateShippingAddress(shippingAddress);
+
+    // Support COD and Online Card Payments
+    if (!["cod", "card"].includes(paymentMethod)) {
+      throw createError(
+        "Invalid payment method",
+        400
+      );
+    }
+
+    if (
+      typeof notes !== "string" ||
+      notes.length > 500
+    ) {
+      throw createError(
+        "Invalid order notes",
+        400
+      );
+    }
+
     session = await mongoose.startSession();
 
     await session.withTransaction(async () => {
-
-      // 1. Retrieve customer's cart
       const cart = await Cart.findOne({
         customer: req.user._id
       }).session(session);
 
       if (!cart || cart.items.length === 0) {
         throw createError(
-          "Your shopping cart is empty",
+          "Shopping cart is empty",
           400
         );
       }
 
-      // Group products by seller
       const sellerGroups = new Map();
 
-      let orderSubtotalCents = 0;
+      let subtotalCents = 0;
 
-      // 2. Validate each cart item
       for (const cartItem of cart.items) {
         const quantity = cartItem.quantity;
 
@@ -214,39 +391,37 @@ const createOrder = async (req, res) => {
           quantity < 1
         ) {
           throw createError(
-            "Invalid product quantity in cart",
+            "Invalid product quantity",
             400
           );
         }
 
         const product = await Product.findOne({
           _id: cartItem.product,
-          isActive: true,
-          status: "approved"
+          status: "approved",
+          isActive: true
         }).session(session);
 
         if (!product) {
           throw createError(
-            "A product in your cart is no longer available",
+            "A product in your cart is unavailable",
             400
           );
         }
 
-        // Validate category
-        const category = await Category.exists({
+        const category = await Category.findOne({
           _id: product.category,
           isActive: true
         }).session(session);
 
         if (!category) {
           throw createError(
-            `${product.name} is no longer available`,
+            `Category unavailable for ${product.name}`,
             400
           );
         }
 
-        // Validate seller
-        const seller = await User.exists({
+        const seller = await User.findOne({
           _id: product.seller,
           role: "seller",
           isActive: true
@@ -254,32 +429,24 @@ const createOrder = async (req, res) => {
 
         if (!seller) {
           throw createError(
-            `Seller for ${product.name} is unavailable`,
+            `Seller unavailable for ${product.name}`,
             400
           );
         }
 
-        // Validate stock
         if (product.stock < quantity) {
           throw createError(
             `Insufficient stock for ${product.name}`,
-            400
+            409
           );
         }
 
-        // 3. Calculate current selling price
-        const unitPrice =
+        const sellingPrice =
           product.discountPrice ?? product.price;
 
-        const unitPriceCents = toCents(unitPrice);
-
-        const itemTotalCents =
-          unitPriceCents * quantity;
-
         if (
-          !Number.isSafeInteger(unitPriceCents) ||
-          unitPriceCents < 0 ||
-          !Number.isSafeInteger(itemTotalCents)
+          !Number.isFinite(sellingPrice) ||
+          sellingPrice < 0
         ) {
           throw createError(
             "Invalid product price",
@@ -287,9 +454,45 @@ const createOrder = async (req, res) => {
           );
         }
 
+        const unitPriceCents = toCents(sellingPrice);
+
+        const itemTotalCents =
+          unitPriceCents * quantity;
+
+        if (
+          !Number.isSafeInteger(unitPriceCents) ||
+          !Number.isSafeInteger(itemTotalCents)
+        ) {
+          throw createError(
+            "Invalid order amount",
+            400
+          );
+        }
+
+        const stockUpdate = await Product.updateOne(
+          {
+            _id: product._id,
+            status: "approved",
+            isActive: true,
+            stock: { $gte: quantity }
+          },
+          {
+            $inc: {
+              stock: -quantity
+            }
+          },
+          { session }
+        );
+
+        if (stockUpdate.modifiedCount !== 1) {
+          throw createError(
+            `Stock unavailable for ${product.name}`,
+            409
+          );
+        }
+
         const sellerId = product.seller.toString();
 
-        // 4. Create seller group
         if (!sellerGroups.has(sellerId)) {
           sellerGroups.set(sellerId, {
             seller: product.seller,
@@ -298,11 +501,9 @@ const createOrder = async (req, res) => {
           });
         }
 
-        const sellerGroup =
-          sellerGroups.get(sellerId);
+        const group = sellerGroups.get(sellerId);
 
-        // Save product snapshot
-        sellerGroup.items.push({
+        group.items.push({
           product: product._id,
           name: product.name,
           image: product.images?.[0] || "",
@@ -312,73 +513,53 @@ const createOrder = async (req, res) => {
           totalPrice: fromCents(itemTotalCents)
         });
 
-        sellerGroup.subtotalCents += itemTotalCents;
-
-        orderSubtotalCents += itemTotalCents;
-
-        // 5. Atomically reduce product stock
-        const stockUpdate = await Product.updateOne(
-          {
-            _id: product._id,
-            isActive: true,
-            status: "approved",
-            stock: { $gte: quantity }
-          },
-          {
-            $inc: {
-              stock: -quantity
-            }
-          },
-          {
-            session
-          }
-        );
-
-        if (stockUpdate.modifiedCount !== 1) {
-          throw createError(
-            `Stock changed for ${product.name}. Please try again`,
-            409
-          );
-        }
+        group.subtotalCents += itemTotalCents;
+        subtotalCents += itemTotalCents;
       }
 
-      // 6. Prepare seller orders
       const sellerOrders = [];
 
-      let totalShippingCents = 0;
-
-      const shippingFeeCents =
-        toCents(SHIPPING_FEE);
+      let shippingFeeCents = 0;
 
       for (const group of sellerGroups.values()) {
+        const sellerShippingCents =
+          toCents(SHIPPING_FEE);
+
+        const sellerTotalCents =
+          group.subtotalCents + sellerShippingCents;
+
+        if (!Number.isSafeInteger(sellerTotalCents)) {
+          throw createError(
+            "Invalid seller order amount",
+            400
+          );
+        }
+
+        shippingFeeCents += sellerShippingCents;
+
         sellerOrders.push({
           seller: group.seller,
           items: group.items,
           subtotal: fromCents(group.subtotalCents),
-          shippingFee: SHIPPING_FEE,
-
-          totalAmount: fromCents(
-            group.subtotalCents + shippingFeeCents
-          ),
-
+          shippingFee: fromCents(sellerShippingCents),
+          totalAmount: fromCents(sellerTotalCents),
           status: "pending"
         });
-
-        totalShippingCents += shippingFeeCents;
       }
 
-      // 7. Calculate final order amount
       const totalAmountCents =
-        orderSubtotalCents + totalShippingCents;
+        subtotalCents + shippingFeeCents;
 
-      if (!Number.isSafeInteger(totalAmountCents)) {
+      if (
+        !Number.isSafeInteger(totalAmountCents) ||
+        totalAmountCents <= 0
+      ) {
         throw createError(
-          "Order total exceeds supported amount",
+          "Invalid total order amount",
           400
         );
       }
 
-      // 8. Create main order
       const order = new Order({
         orderNumber: generateOrderNumber(),
 
@@ -395,13 +576,14 @@ const createOrder = async (req, res) => {
             shippingAddress.addressLine2?.trim() || "",
           city: shippingAddress.city.trim(),
           district: shippingAddress.district.trim(),
-          postalCode: shippingAddress.postalCode.trim(),
+          postalCode:
+            shippingAddress.postalCode.trim(),
           country: "Sri Lanka"
         },
 
-        subtotal: fromCents(orderSubtotalCents),
+        subtotal: fromCents(subtotalCents),
 
-        shippingFee: fromCents(totalShippingCents),
+        shippingFee: fromCents(shippingFeeCents),
 
         totalAmount: fromCents(totalAmountCents),
 
@@ -418,7 +600,10 @@ const createOrder = async (req, res) => {
 
       await order.save({ session });
 
-      // 9. Clear customer's cart
+      // Create payment records for COD orders only
+      await createCODPayments(order, session);
+
+      // Clear shopping cart
       cart.items = [];
 
       await cart.save({ session });
@@ -426,10 +611,14 @@ const createOrder = async (req, res) => {
       createdOrder = order;
     });
 
-    // Return only after successful transaction
     return res.status(201).json({
       success: true,
-      message: "Order placed successfully",
+
+      message:
+        paymentMethod === "card"
+          ? "Order created. Please complete online payment."
+          : "Order placed successfully",
+
       order: createdOrder
     });
 
@@ -444,7 +633,7 @@ const createOrder = async (req, res) => {
 };
 
 // ==========================================
-// GET CUSTOMER ORDER HISTORY
+// GET CUSTOMER ORDERS
 // ==========================================
 
 const getMyOrders = async (req, res) => {
@@ -455,95 +644,52 @@ const getMyOrders = async (req, res) => {
       limit = "10"
     } = req.query;
 
-    const pageNumber = Number(page);
-    const limitNumber = Number(limit);
+    const {
+      currentPage,
+      pageLimit,
+      skip
+    } = validatePagination(page, limit);
 
-    // Validate pagination
-    if (
-      typeof page !== "string" ||
-      typeof limit !== "string" ||
-      !Number.isSafeInteger(pageNumber) ||
-      !Number.isSafeInteger(limitNumber) ||
-      pageNumber < 1 ||
-      pageNumber > 100000 ||
-      limitNumber < 1 ||
-      limitNumber > 100
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid pagination parameters"
-      });
-    }
-
-    // Only retrieve logged-in customer's orders
     const filter = {
       customer: req.user._id
     };
 
-    const allowedStatuses = [
-      "pending",
-      "confirmed",
-      "processing",
-      "partially_shipped",
-      "shipped",
-      "partially_delivered",
-      "delivered",
-      "partially_cancelled",
-      "cancelled",
-      "completed"
-    ];
-
-    // Filter by order status
     if (status !== undefined) {
-      if (!allowedStatuses.includes(status)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid order status"
-        });
+      if (!ORDER_STATUSES.includes(status)) {
+        throw createError(
+          "Invalid order status",
+          400
+        );
       }
 
       filter.status = status;
     }
 
-    const skip =
-      (pageNumber - 1) * limitNumber;
+    const [orders, totalOrders] = await Promise.all([
+      Order.find(filter)
+        .populate(
+          "sellerOrders.seller",
+          "name profileImage"
+        )
+        .sort({
+          createdAt: -1,
+          _id: -1
+        })
+        .skip(skip)
+        .limit(pageLimit)
+        .lean(),
 
-    const [orders, totalOrders] =
-      await Promise.all([
-        Order.find(filter)
-          .populate(
-            "sellerOrders.seller",
-            "name profileImage"
-          )
-          .sort({
-            createdAt: -1,
-            _id: -1
-          })
-          .skip(skip)
-          .limit(limitNumber)
-          .lean(),
-
-        Order.countDocuments(filter)
-      ]);
+      Order.countDocuments(filter)
+    ]);
 
     return res.status(200).json({
       success: true,
-
-      count: orders.length,
-
-      pagination: {
-        currentPage: pageNumber,
-        totalPages: Math.ceil(
-          totalOrders / limitNumber
-        ),
+      orders,
+      pagination: buildPagination(
         totalOrders,
-        limit: limitNumber,
-        hasNextPage:
-          pageNumber * limitNumber < totalOrders,
-        hasPreviousPage: pageNumber > 1
-      },
-
-      orders
+        currentPage,
+        pageLimit
+      )
     });
 
   } catch (error) {
@@ -560,27 +706,19 @@ const getMyOrderById = async (req, res) => {
     const { id } = req.params;
 
     if (!isValidId(id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid order ID"
-      });
+      throw createError("Invalid order ID", 400);
     }
 
     const order = await Order.findOne({
       _id: id,
       customer: req.user._id
-    })
-      .populate(
-        "sellerOrders.seller",
-        "name profileImage"
-      )
-      .lean();
+    }).populate(
+      "sellerOrders.seller",
+      "name profileImage"
+    );
 
     if (!order) {
-      return res.status(404).json({
-        success: false,
-        message: "Order not found"
-      });
+      throw createError("Order not found", 404);
     }
 
     return res.status(200).json({
@@ -599,10 +737,12 @@ const getMyOrderById = async (req, res) => {
 
 const getMyOrderStats = async (req, res) => {
   try {
-    const results = await Order.aggregate([
+    const result = await Order.aggregate([
       {
         $match: {
-          customer: req.user._id
+          customer: new mongoose.Types.ObjectId(
+            req.user._id
+          )
         }
       },
       {
@@ -614,30 +754,16 @@ const getMyOrderStats = async (req, res) => {
     ]);
 
     const stats = {
-      totalOrders: 0,
-      pending: 0,
-      confirmed: 0,
-      processing: 0,
-      partially_shipped: 0,
-      shipped: 0,
-      partially_delivered: 0,
-      delivered: 0,
-      partially_cancelled: 0,
-      cancelled: 0,
-      completed: 0
+      totalOrders: 0
     };
 
-    for (const result of results) {
-      stats.totalOrders += result.count;
+    for (const status of ORDER_STATUSES) {
+      stats[status] = 0;
+    }
 
-      if (
-        Object.prototype.hasOwnProperty.call(
-          stats,
-          result._id
-        )
-      ) {
-        stats[result._id] = result.count;
-      }
+    for (const item of result) {
+      stats[item._id] = item.count;
+      stats.totalOrders += item.count;
     }
 
     return res.status(200).json({
@@ -648,77 +774,6 @@ const getMyOrderStats = async (req, res) => {
   } catch (error) {
     return handleError(res, error);
   }
-};
-
-// Export controllers
-// ==========================================
-// CALCULATE MAIN ORDER STATUS
-// ==========================================
-
-const calculateOrderStatus = (sellerOrders) => {
-  const statuses = sellerOrders.map(
-    order => order.status
-  );
-
-  if (statuses.every(s => s === "cancelled")) {
-    return "cancelled";
-  }
-
-  const activeStatuses = statuses.filter(
-    s => s !== "cancelled"
-  );
-
-  if (statuses.includes("cancelled")) {
-    return "partially_cancelled";
-  }
-
-  if (activeStatuses.every(s => s === "delivered")) {
-    return "delivered";
-  }
-
-  if (activeStatuses.includes("delivered")) {
-    return "partially_delivered";
-  }
-
-  if (activeStatuses.every(s => s === "shipped")) {
-    return "shipped";
-  }
-
-  if (activeStatuses.includes("shipped")) {
-    return "partially_shipped";
-  }
-
-  if (activeStatuses.includes("processing")) {
-    return "processing";
-  }
-
-  if (activeStatuses.every(s => s === "confirmed")) {
-    return "confirmed";
-  }
-
-  return "pending";
-};
-
-// ==========================================
-// FORMAT SELLER ORDER RESPONSE
-// ==========================================
-
-const formatSellerOrder = (order, sellerId) => {
-  const sellerOrders = order.sellerOrders.filter(
-    item => item.seller.toString() === sellerId.toString()
-  );
-
-  return {
-    id: order._id,
-    orderNumber: order.orderNumber,
-    shippingAddress: order.shippingAddress,
-    paymentMethod: order.paymentMethod,
-    paymentStatus: order.paymentStatus,
-    currency: order.currency,
-    sellerOrders,
-    createdAt: order.createdAt,
-    updatedAt: order.updatedAt
-  };
 };
 
 // ==========================================
@@ -733,44 +788,22 @@ const getSellerOrders = async (req, res) => {
       limit = "10"
     } = req.query;
 
-    const pageNumber = Number(page);
-    const limitNumber = Number(limit);
-
-    if (
-      typeof page !== "string" ||
-      typeof limit !== "string" ||
-      !Number.isSafeInteger(pageNumber) ||
-      !Number.isSafeInteger(limitNumber) ||
-      pageNumber < 1 ||
-      pageNumber > 100000 ||
-      limitNumber < 1 ||
-      limitNumber > 100
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid pagination parameters"
-      });
-    }
+    const {
+      currentPage,
+      pageLimit,
+      skip
+    } = validatePagination(page, limit);
 
     const sellerFilter = {
       seller: req.user._id
     };
 
-    const allowedStatuses = [
-      "pending",
-      "confirmed",
-      "processing",
-      "shipped",
-      "delivered",
-      "cancelled"
-    ];
-
     if (status !== undefined) {
-      if (!allowedStatuses.includes(status)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid seller order status"
-        });
+      if (!SELLER_ORDER_STATUSES.includes(status)) {
+        throw createError(
+          "Invalid seller order status",
+          400
+        );
       }
 
       sellerFilter.status = status;
@@ -782,38 +815,35 @@ const getSellerOrders = async (req, res) => {
       }
     };
 
-    const [orders, totalOrders] =
-      await Promise.all([
-        Order.find(filter)
-          .sort({
-            createdAt: -1,
-            _id: -1
-          })
-          .skip((pageNumber - 1) * limitNumber)
-          .limit(limitNumber)
-          .lean(),
+    const [orders, totalOrders] = await Promise.all([
+      Order.find(filter)
+        .sort({
+          createdAt: -1,
+          _id: -1
+        })
+        .skip(skip)
+        .limit(pageLimit)
+        .lean(),
 
-        Order.countDocuments(filter)
-      ]);
+      Order.countDocuments(filter)
+    ]);
+
+    const formattedOrders = orders.map(
+      order => formatSellerOrder(
+        order,
+        req.user._id
+      )
+    );
 
     return res.status(200).json({
       success: true,
-      count: orders.length,
 
-      pagination: {
-        currentPage: pageNumber,
-        totalPages: Math.ceil(
-          totalOrders / limitNumber
-        ),
+      orders: formattedOrders,
+
+      pagination: buildPagination(
         totalOrders,
-        limit: limitNumber,
-        hasNextPage:
-          pageNumber * limitNumber < totalOrders,
-        hasPreviousPage: pageNumber > 1
-      },
-
-      orders: orders.map(order =>
-        formatSellerOrder(order, req.user._id)
+        currentPage,
+        pageLimit
       )
     });
 
@@ -831,10 +861,7 @@ const getSellerOrderById = async (req, res) => {
     const { id } = req.params;
 
     if (!isValidId(id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid order ID"
-      });
+      throw createError("Invalid order ID", 400);
     }
 
     const order = await Order.findOne({
@@ -843,14 +870,12 @@ const getSellerOrderById = async (req, res) => {
     }).lean();
 
     if (!order) {
-      return res.status(404).json({
-        success: false,
-        message: "Order not found"
-      });
+      throw createError("Order not found", 404);
     }
 
     return res.status(200).json({
       success: true,
+
       order: formatSellerOrder(
         order,
         req.user._id
@@ -873,16 +898,16 @@ const updateSellerOrderStatus = async (req, res) => {
     const {
       status,
       trackingNumber
-    } = req.body || {};
+    } = req.body;
 
     if (
       !isValidId(id) ||
       !isValidId(sellerOrderId)
     ) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid order ID"
-      });
+      throw createError(
+        "Invalid order ID",
+        400
+      );
     }
 
     const allowedStatuses = [
@@ -893,14 +918,15 @@ const updateSellerOrderStatus = async (req, res) => {
     ];
 
     if (!allowedStatuses.includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid order status"
-      });
+      throw createError(
+        "Invalid order status",
+        400
+      );
     }
 
     const order = await Order.findOne({
       _id: id,
+
       sellerOrders: {
         $elemMatch: {
           _id: sellerOrderId,
@@ -910,17 +936,40 @@ const updateSellerOrderStatus = async (req, res) => {
     });
 
     if (!order) {
-      return res.status(404).json({
-        success: false,
-        message: "Seller order not found"
-      });
+      throw createError("Order not found", 404);
     }
 
-    const sellerOrder =
-      order.sellerOrders.id(sellerOrderId);
+    const sellerOrder = order.sellerOrders.id(
+      sellerOrderId
+    );
 
-    // Allowed status transitions
-    const allowedTransitions = {
+    if (!sellerOrder) {
+      throw createError(
+        "Seller order not found",
+        404
+      );
+    }
+
+    // ======================================
+    // ONLINE PAYMENT PROTECTION
+    // ======================================
+
+    // Prevent fulfillment of unpaid card orders
+    if (
+      order.paymentMethod === "card" &&
+      order.paymentStatus !== "paid"
+    ) {
+      throw createError(
+        "Online payment must be completed first",
+        409
+      );
+    }
+
+    // ======================================
+    // VALIDATE STATUS TRANSITIONS
+    // ======================================
+
+    const transitions = {
       pending: ["confirmed"],
       confirmed: ["processing"],
       processing: ["shipped"],
@@ -929,28 +978,26 @@ const updateSellerOrderStatus = async (req, res) => {
       cancelled: []
     };
 
-    const nextStatuses =
-      allowedTransitions[sellerOrder.status] || [];
+    const validTransitions =
+      transitions[sellerOrder.status] || [];
 
-    if (!nextStatuses.includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message:
-          `Cannot change status from ${sellerOrder.status} to ${status}`
-      });
+    if (!validTransitions.includes(status)) {
+      throw createError(
+        `Cannot change status from ${sellerOrder.status} to ${status}`,
+        400
+      );
     }
 
-    // Tracking number is required when shipping
     if (status === "shipped") {
       if (
         typeof trackingNumber !== "string" ||
         !trackingNumber.trim() ||
-        trackingNumber.length > 100
+        trackingNumber.trim().length > 100
       ) {
-        return res.status(400).json({
-          success: false,
-          message: "Valid tracking number is required"
-        });
+        throw createError(
+          "A valid tracking number is required",
+          400
+        );
       }
 
       sellerOrder.trackingNumber =
@@ -965,7 +1012,6 @@ const updateSellerOrderStatus = async (req, res) => {
 
     sellerOrder.status = status;
 
-    // Recalculate main order status
     order.status = calculateOrderStatus(
       order.sellerOrders
     );
@@ -974,9 +1020,11 @@ const updateSellerOrderStatus = async (req, res) => {
 
     return res.status(200).json({
       success: true,
+
       message: "Order status updated successfully",
+
       order: formatSellerOrder(
-        order.toObject(),
+        order,
         req.user._id
       )
     });
@@ -992,10 +1040,14 @@ const updateSellerOrderStatus = async (req, res) => {
 
 const getSellerOrderStats = async (req, res) => {
   try {
-    const results = await Order.aggregate([
+    const sellerId = new mongoose.Types.ObjectId(
+      req.user._id
+    );
+
+    const result = await Order.aggregate([
       {
         $match: {
-          "sellerOrders.seller": req.user._id
+          "sellerOrders.seller": sellerId
         }
       },
       {
@@ -1003,7 +1055,7 @@ const getSellerOrderStats = async (req, res) => {
       },
       {
         $match: {
-          "sellerOrders.seller": req.user._id
+          "sellerOrders.seller": sellerId
         }
       },
       {
@@ -1023,30 +1075,21 @@ const getSellerOrderStats = async (req, res) => {
 
     const stats = {
       totalOrders: 0,
-      pending: 0,
-      confirmed: 0,
-      processing: 0,
-      shipped: 0,
-      delivered: 0,
-      cancelled: 0,
-      deliveredOrderValue: 0
+      deliveredOrderValue: 0,
+      currency: "LKR"
     };
 
-    for (const result of results) {
-      stats.totalOrders += result.count;
+    for (const status of SELLER_ORDER_STATUSES) {
+      stats[status] = 0;
+    }
 
-      if (
-        Object.prototype.hasOwnProperty.call(
-          stats,
-          result._id
-        )
-      ) {
-        stats[result._id] = result.count;
-      }
+    for (const item of result) {
+      stats[item._id] = item.count;
+      stats.totalOrders += item.count;
 
-      if (result._id === "delivered") {
+      if (item._id === "delivered") {
         stats.deliveredOrderValue =
-          fromCents(toCents(result.totalAmount));
+          fromCents(toCents(item.totalAmount));
       }
     }
 
@@ -1060,7 +1103,6 @@ const getSellerOrderStats = async (req, res) => {
   }
 };
 
-// Export controllers
 // ==========================================
 // GET ALL ORDERS - ADMIN
 // ==========================================
@@ -1078,127 +1120,86 @@ const getAdminOrders = async (req, res) => {
       limit = "20"
     } = req.query;
 
-    const pageNumber = Number(page);
-    const limitNumber = Number(limit);
-
-    // Validate pagination
-    if (
-      typeof page !== "string" ||
-      typeof limit !== "string" ||
-      !Number.isSafeInteger(pageNumber) ||
-      !Number.isSafeInteger(limitNumber) ||
-      pageNumber < 1 ||
-      pageNumber > 100000 ||
-      limitNumber < 1 ||
-      limitNumber > 100
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid pagination parameters"
-      });
-    }
+    const {
+      currentPage,
+      pageLimit,
+      skip
+    } = validatePagination(page, limit);
 
     const filter = {};
 
-    const allowedStatuses = [
-      "pending",
-      "confirmed",
-      "processing",
-      "partially_shipped",
-      "shipped",
-      "partially_delivered",
-      "delivered",
-      "partially_cancelled",
-      "cancelled",
-      "completed"
-    ];
-
-    const allowedPaymentStatuses = [
-      "pending",
-      "paid",
-      "failed",
-      "partially_refunded",
-      "refunded"
-    ];
-
-    // Filter by order status
     if (status !== undefined) {
-      if (!allowedStatuses.includes(status)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid order status"
-        });
+      if (!ORDER_STATUSES.includes(status)) {
+        throw createError(
+          "Invalid order status",
+          400
+        );
       }
 
       filter.status = status;
     }
 
-    // Filter by payment status
     if (paymentStatus !== undefined) {
-      if (
-        !allowedPaymentStatuses.includes(paymentStatus)
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid payment status"
-        });
+      if (!PAYMENT_STATUSES.includes(paymentStatus)) {
+        throw createError(
+          "Invalid payment status",
+          400
+        );
       }
 
       filter.paymentStatus = paymentStatus;
     }
 
-    // Filter by payment method
     if (paymentMethod !== undefined) {
       if (!["cod", "card"].includes(paymentMethod)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid payment method"
-        });
+        throw createError(
+          "Invalid payment method",
+          400
+        );
       }
 
       filter.paymentMethod = paymentMethod;
     }
 
-    // Filter by customer
     if (customer !== undefined) {
       if (!isValidId(customer)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid customer ID"
-        });
+        throw createError(
+          "Invalid customer ID",
+          400
+        );
       }
 
       filter.customer = customer;
     }
 
-    // Filter by seller
     if (seller !== undefined) {
       if (!isValidId(seller)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid seller ID"
-        });
+        throw createError(
+          "Invalid seller ID",
+          400
+        );
       }
 
       filter["sellerOrders.seller"] = seller;
     }
 
-    // Search by order number
     if (search !== undefined) {
       if (
         typeof search !== "string" ||
-        !search.trim() ||
         search.length > 100
       ) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid search parameter"
-        });
+        throw createError(
+          "Invalid search value",
+          400
+        );
       }
 
       const escapedSearch = search
         .trim()
-        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        .replace(
+          /[.*+?^${}()|[\]\\]/g,
+          "\\$&"
+        );
 
       filter.orderNumber = {
         $regex: escapedSearch,
@@ -1206,48 +1207,37 @@ const getAdminOrders = async (req, res) => {
       };
     }
 
-    const [orders, totalOrders] =
-      await Promise.all([
-        Order.find(filter)
-          .populate(
-            "customer",
-            "name email phone"
-          )
-          .populate(
-            "sellerOrders.seller",
-            "name email"
-          )
-          .sort({
-            createdAt: -1,
-            _id: -1
-          })
-          .skip(
-            (pageNumber - 1) * limitNumber
-          )
-          .limit(limitNumber)
-          .lean(),
+    const [orders, totalOrders] = await Promise.all([
+      Order.find(filter)
+        .populate(
+          "customer",
+          "name email phone"
+        )
+        .populate(
+          "sellerOrders.seller",
+          "name email"
+        )
+        .sort({
+          createdAt: -1,
+          _id: -1
+        })
+        .skip(skip)
+        .limit(pageLimit)
+        .lean(),
 
-        Order.countDocuments(filter)
-      ]);
+      Order.countDocuments(filter)
+    ]);
 
     return res.status(200).json({
       success: true,
 
-      count: orders.length,
+      orders,
 
-      pagination: {
-        currentPage: pageNumber,
-        totalPages: Math.ceil(
-          totalOrders / limitNumber
-        ),
+      pagination: buildPagination(
         totalOrders,
-        limit: limitNumber,
-        hasNextPage:
-          pageNumber * limitNumber < totalOrders,
-        hasPreviousPage: pageNumber > 1
-      },
-
-      orders
+        currentPage,
+        pageLimit
+      )
     });
 
   } catch (error) {
@@ -1264,10 +1254,7 @@ const getAdminOrderById = async (req, res) => {
     const { id } = req.params;
 
     if (!isValidId(id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid order ID"
-      });
+      throw createError("Invalid order ID", 400);
     }
 
     const order = await Order.findById(id)
@@ -1278,14 +1265,10 @@ const getAdminOrderById = async (req, res) => {
       .populate(
         "sellerOrders.seller",
         "name email phone"
-      )
-      .lean();
+      );
 
     if (!order) {
-      return res.status(404).json({
-        success: false,
-        message: "Order not found"
-      });
+      throw createError("Order not found", 404);
     }
 
     return res.status(200).json({
@@ -1304,7 +1287,7 @@ const getAdminOrderById = async (req, res) => {
 
 const getAdminOrderStats = async (req, res) => {
   try {
-    const results = await Order.aggregate([
+    const [result] = await Order.aggregate([
       {
         $facet: {
           overview: [
@@ -1372,9 +1355,7 @@ const getAdminOrderStats = async (req, res) => {
       }
     ]);
 
-    const data = results[0] || {};
-
-    const overview = data.overview?.[0] || {};
+    const overview = result?.overview?.[0] || {};
 
     const stats = {
       totalOrders: overview.totalOrders || 0,
@@ -1389,89 +1370,49 @@ const getAdminOrderStats = async (req, res) => {
 
       activeOrderValue: 0,
 
-      orderStatuses: {
-        pending: 0,
-        confirmed: 0,
-        processing: 0,
-        partially_shipped: 0,
-        shipped: 0,
-        partially_delivered: 0,
-        delivered: 0,
-        partially_cancelled: 0,
-        cancelled: 0,
-        completed: 0
-      },
+      orderStatuses: {},
 
-      paymentStatuses: {
-        pending: 0,
-        paid: 0,
-        failed: 0,
-        partially_refunded: 0,
-        refunded: 0
-      },
+      paymentStatuses: {},
 
       paymentMethods: {
         cod: 0,
         card: 0
       },
 
-      sellerOrders: {
-        total: 0,
-        pending: 0,
-        confirmed: 0,
-        processing: 0,
-        shipped: 0,
-        delivered: 0,
-        cancelled: 0
-      }
+      sellerOrderStatuses: {},
+
+      currency: "LKR"
     };
 
-    for (const item of data.orderStatuses || []) {
-      if (
-        Object.prototype.hasOwnProperty.call(
-          stats.orderStatuses,
-          item._id
-        )
-      ) {
-        stats.orderStatuses[item._id] = item.count;
-      }
+    for (const status of ORDER_STATUSES) {
+      stats.orderStatuses[status] = 0;
     }
 
-    for (const item of data.paymentStatuses || []) {
-      if (
-        Object.prototype.hasOwnProperty.call(
-          stats.paymentStatuses,
-          item._id
-        )
-      ) {
-        stats.paymentStatuses[item._id] = item.count;
-      }
+    for (const status of PAYMENT_STATUSES) {
+      stats.paymentStatuses[status] = 0;
     }
 
-    for (const item of data.paymentMethods || []) {
-      if (
-        Object.prototype.hasOwnProperty.call(
-          stats.paymentMethods,
-          item._id
-        )
-      ) {
-        stats.paymentMethods[item._id] = item.count;
-      }
+    for (const status of SELLER_ORDER_STATUSES) {
+      stats.sellerOrderStatuses[status] = 0;
+    }
+
+    for (const item of result?.orderStatuses || []) {
+      stats.orderStatuses[item._id] = item.count;
+    }
+
+    for (const item of result?.paymentStatuses || []) {
+      stats.paymentStatuses[item._id] = item.count;
+    }
+
+    for (const item of result?.paymentMethods || []) {
+      stats.paymentMethods[item._id] = item.count;
     }
 
     let activeValueCents = 0;
 
-    for (const item of data.sellerSummary || []) {
-      stats.sellerOrders.total += item.count;
-
-      if (
-        Object.prototype.hasOwnProperty.call(
-          stats.sellerOrders,
-          item._id
-        )
-      ) {
-        stats.sellerOrders[item._id] = item.count;
-      }
+    for (const item of result?.sellerSummary || []) {
+      stats.sellerOrderStatuses[item._id] =
+        item.count;
 
       const amountCents = toCents(item.totalAmount);
 
@@ -1493,7 +1434,6 @@ const getAdminOrderStats = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      currency: "LKR",
       stats
     });
 
@@ -1502,58 +1442,61 @@ const getAdminOrderStats = async (req, res) => {
   }
 };
 
-// Export controllers
 // ==========================================
-// CANCEL SELLER ORDER & RESTORE STOCK
+// CANCEL SELLER ORDER
+// CUSTOMER / SELLER / ADMIN
 // ==========================================
 
 const cancelSellerOrder = async (req, res) => {
-  const { id, sellerOrderId } = req.params;
-  const { reason } = req.body || {};
-
-  // Validate order IDs
-  if (
-    !isValidId(id) ||
-    !isValidId(sellerOrderId)
-  ) {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid order ID"
-    });
-  }
-
-  // Validate cancellation reason
-  if (
-    typeof reason !== "string" ||
-    !reason.trim() ||
-    reason.length > 500
-  ) {
-    return res.status(400).json({
-      success: false,
-      message: "Valid cancellation reason is required"
-    });
-  }
-
-  const role = req.user.role;
-
-  if (!["customer", "seller", "admin"].includes(role)) {
-    return res.status(403).json({
-      success: false,
-      message: "Access denied"
-    });
-  }
-
   let session;
-  let cancelledOrder;
+  let updatedOrder;
 
   try {
+    const {
+      id,
+      sellerOrderId
+    } = req.params;
+
+    const { reason } = req.body;
+
+    const role = req.user.role;
+
+    if (
+      !isValidId(id) ||
+      !isValidId(sellerOrderId)
+    ) {
+      throw createError(
+        "Invalid order ID",
+        400
+      );
+    }
+
+    if (
+      typeof reason !== "string" ||
+      !reason.trim() ||
+      reason.trim().length > 500
+    ) {
+      throw createError(
+        "A valid cancellation reason is required",
+        400
+      );
+    }
+
+    if (
+      !["customer", "seller", "admin"].includes(role)
+    ) {
+      throw createError(
+        "Access denied",
+        403
+      );
+    }
+
     session = await mongoose.startSession();
 
     await session.withTransaction(async () => {
-
-      // 1. Build ownership filter
       const filter = {
         _id: id,
+
         sellerOrders: {
           $elemMatch: {
             _id: sellerOrderId
@@ -1561,16 +1504,17 @@ const cancelSellerOrder = async (req, res) => {
         }
       };
 
+      // Validate customer ownership
       if (role === "customer") {
         filter.customer = req.user._id;
       }
 
+      // Validate seller ownership
       if (role === "seller") {
         filter.sellerOrders.$elemMatch.seller =
           req.user._id;
       }
 
-      // 2. Retrieve order
       const order = await Order.findOne(
         filter
       ).session(session);
@@ -1582,8 +1526,9 @@ const cancelSellerOrder = async (req, res) => {
         );
       }
 
-      const sellerOrder =
-        order.sellerOrders.id(sellerOrderId);
+      const sellerOrder = order.sellerOrders.id(
+        sellerOrderId
+      );
 
       if (!sellerOrder) {
         throw createError(
@@ -1592,7 +1537,6 @@ const cancelSellerOrder = async (req, res) => {
         );
       }
 
-      // 3. Prevent duplicate cancellation
       if (sellerOrder.status === "cancelled") {
         throw createError(
           "Order has already been cancelled",
@@ -1600,7 +1544,6 @@ const cancelSellerOrder = async (req, res) => {
         );
       }
 
-      // 4. Validate cancellation eligibility
       const allowedStatuses =
         role === "customer"
           ? ["pending", "confirmed"]
@@ -1608,31 +1551,59 @@ const cancelSellerOrder = async (req, res) => {
 
       if (!allowedStatuses.includes(sellerOrder.status)) {
         throw createError(
-          `Cannot cancel an order with status: ${sellerOrder.status}`,
-          400
+          "Order cannot be cancelled at its current status",
+          409
         );
       }
 
-      // Paid orders require refund integration
+      // Online cancellation and refund handling
+      // will be implemented in the refund phase
       if (
         order.paymentMethod !== "cod" ||
         order.paymentStatus !== "pending"
       ) {
         throw createError(
-          "This order requires payment or refund review",
+          "This order requires payment cancellation or refund review",
           409
         );
       }
 
-      // 5. Restore product stock
-      for (const item of sellerOrder.items) {
+      // Create missing COD records for older orders
+      await createCODPayments(order, session);
 
+      const payment = await Payment.findOne({
+        order: order._id,
+        sellerOrder: sellerOrder._id,
+        paymentMethod: "cod"
+      }).session(session);
+
+      if (!payment) {
+        throw createError(
+          "Payment record not found",
+          409
+        );
+      }
+
+      if (payment.status !== "pending") {
+        throw createError(
+          "Payment cannot be cancelled",
+          409
+        );
+      }
+
+      // Cancel payment record
+      payment.status = "cancelled";
+
+      await payment.save({ session });
+
+      // Restore product stock
+      for (const item of sellerOrder.items) {
         if (
           !Number.isSafeInteger(item.quantity) ||
           item.quantity < 1
         ) {
           throw createError(
-            "Invalid stored order quantity",
+            "Invalid stored product quantity",
             409
           );
         }
@@ -1640,10 +1611,12 @@ const cancelSellerOrder = async (req, res) => {
         const stockUpdate = await Product.updateOne(
           {
             _id: item.product,
+
             stock: {
               $gte: 0,
               $lte:
-                Number.MAX_SAFE_INTEGER - item.quantity
+                Number.MAX_SAFE_INTEGER -
+                item.quantity
             }
           },
           {
@@ -1651,20 +1624,17 @@ const cancelSellerOrder = async (req, res) => {
               stock: item.quantity
             }
           },
-          {
-            session
-          }
+          { session }
         );
 
         if (stockUpdate.modifiedCount !== 1) {
           throw createError(
-            `Unable to restore stock for ${item.name}`,
+            "Unable to restore product stock",
             409
           );
         }
       }
 
-      // 6. Update seller order
       sellerOrder.status = "cancelled";
 
       sellerOrder.cancelledAt = new Date();
@@ -1672,7 +1642,6 @@ const cancelSellerOrder = async (req, res) => {
       sellerOrder.cancellationReason =
         reason.trim();
 
-      // 7. Recalculate main order status
       order.status = calculateOrderStatus(
         order.sellerOrders
       );
@@ -1681,26 +1650,27 @@ const cancelSellerOrder = async (req, res) => {
         order.cancelledAt = new Date();
       }
 
-      // 8. Save order changes
-      await order.save({ session });
+      // Synchronize main order payment status
+      await syncOrderPaymentStatus(
+        order,
+        session
+      );
 
-      cancelledOrder = order.toObject();
+      updatedOrder = order;
     });
-
-    // 9. Return role-appropriate response
-    const responseOrder =
-      role === "seller"
-        ? formatSellerOrder(
-            cancelledOrder,
-            req.user._id
-          )
-        : cancelledOrder;
 
     return res.status(200).json({
       success: true,
-      message:
-        "Order cancelled and stock restored successfully",
-      order: responseOrder
+
+      message: "Order cancelled successfully",
+
+      order:
+        role === "seller"
+          ? formatSellerOrder(
+              updatedOrder,
+              req.user._id
+            )
+          : updatedOrder
     });
 
   } catch (error) {
@@ -1714,20 +1684,24 @@ const cancelSellerOrder = async (req, res) => {
 };
 
 // ==========================================
-// EXPORT ALL ORDER CONTROLLERS
+// EXPORT CONTROLLER FUNCTIONS
 // ==========================================
 
 module.exports = {
   createOrder,
+
   getMyOrders,
   getMyOrderById,
   getMyOrderStats,
+
   getSellerOrders,
   getSellerOrderById,
   updateSellerOrderStatus,
   getSellerOrderStats,
+
   getAdminOrders,
   getAdminOrderById,
   getAdminOrderStats,
+
   cancelSellerOrder
 };

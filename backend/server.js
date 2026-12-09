@@ -1,6 +1,7 @@
 const express = require("express");
 const dotenv = require("dotenv");
 const cors = require("cors");
+const Payment = require("./models/Payment");
 const mongoose = require("mongoose");
 
 const connectDB = require("./config/db");
@@ -11,6 +12,8 @@ const uploadRoutes = require("./routes/uploadRoutes");
 const cartRoutes = require("./routes/cartRoutes");
 const wishlistRoutes = require("./routes/wishlistRoutes");
 const orderRoutes = require("./routes/orderRoutes");
+const paymentRoutes = require("./routes/paymentRoutes");
+const refundRoutes = require("./routes/refundRoutes");
 
 // ==========================================
 // Load Environment Variables
@@ -78,7 +81,8 @@ app.get("/api/health", (req, res) => {
 // ==========================================
 // 404 Route Handler
 // ==========================================
-
+app.use("/api/payments", paymentRoutes);
+app.use("/api/refunds", refundRoutes);
 app.use((req, res) => {
     res.status(404).json({
         success: false,
@@ -112,6 +116,7 @@ const PORT = process.env.PORT || 5001;
 const startServer = async () => {
     try {
         await connectDB();
+        await Payment.createIndexes();
 
         app.listen(PORT, () => {
             console.log(
