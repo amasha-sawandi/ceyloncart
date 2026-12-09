@@ -2,6 +2,7 @@ const express = require("express");
 const dotenv = require("dotenv");
 const cors = require("cors");
 const Payment = require("./models/Payment");
+const Review = require("./models/Review");
 const mongoose = require("mongoose");
 
 const connectDB = require("./config/db");
@@ -14,6 +15,7 @@ const wishlistRoutes = require("./routes/wishlistRoutes");
 const orderRoutes = require("./routes/orderRoutes");
 const paymentRoutes = require("./routes/paymentRoutes");
 const refundRoutes = require("./routes/refundRoutes");
+const reviewRoutes = require("./routes/reviewRoutes");
 
 // ==========================================
 // Load Environment Variables
@@ -83,6 +85,7 @@ app.get("/api/health", (req, res) => {
 // ==========================================
 app.use("/api/payments", paymentRoutes);
 app.use("/api/refunds", refundRoutes);
+app.use("/api/reviews", reviewRoutes);
 app.use((req, res) => {
     res.status(404).json({
         success: false,
@@ -117,6 +120,7 @@ const startServer = async () => {
     try {
         await connectDB();
         await Payment.createIndexes();
+        await Review.createIndexes();
 
         app.listen(PORT, () => {
             console.log(
