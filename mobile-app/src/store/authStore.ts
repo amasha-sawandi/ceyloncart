@@ -4,6 +4,7 @@ import axios from "axios";
 import { AuthState } from "../types/auth";
 import { authService } from "../services/authService";
 import { tokenStorage } from "../utils/tokenStorage";
+import { useWishlistStore } from "./wishlistStore";
 import { useCartStore } from "./cartStore";
 
 function getErrorMessage(error: unknown): string {
@@ -157,7 +158,11 @@ export const useAuthStore = create<AuthState>(
     // =====================================
 
     logout: async () => {
-          useCartStore.getState().resetCart();
+      const { useCheckoutStore } = await import("./checkoutStore");
+      if (useCheckoutStore.getState().isPlacingOrder) {
+        set({ error: "Please wait until your order finishes processing." });
+        return;
+      }
 
       set({
         isLoading: true,
@@ -166,6 +171,9 @@ export const useAuthStore = create<AuthState>(
 
       try {
         await tokenStorage.removeToken();
+        useCartStore.getState().resetCart();
+        useWishlistStore.getState().resetWishlist();
+        useCheckoutStore.getState().resetCheckoutForSession();
 
         set({
           user: null,

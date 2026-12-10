@@ -6,6 +6,11 @@ const {
     getMe
 } = require("../controllers/authController");
 
+const {
+    updateProfile,
+    changePassword
+} = require("../controllers/profileController");
+
 const { protect } = require("../middleware/authMiddleware");
 const { authorize } = require("../middleware/roleMiddleware");
 
@@ -17,6 +22,22 @@ router.post("/login", loginUser);
 
 // Protected profile route
 router.get("/me", protect, getMe);
+
+// Update customer profile
+router.put(
+    "/profile",
+    protect,
+    authorize("customer"),
+    updateProfile
+);
+
+// Change customer password
+router.put(
+    "/change-password",
+    protect,
+    authorize("customer"),
+    changePassword
+);
 
 // Customer-only route
 router.get(

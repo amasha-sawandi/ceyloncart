@@ -26,6 +26,7 @@ import { ScreenContainer } from "../../components/common";
 
 import CartFeedback from "../../components/common/CartFeedback";
 import WishlistFeedback from "../../components/common/WishlistFeedback";
+import ReviewSection from "../../components/reviews/ReviewSection";
 
 import { THEME } from "../../constants/theme";
 
@@ -852,47 +853,18 @@ export default function ProductDetailsScreen() {
         </View>
 
         {/* Ratings and Reviews */}
+        <ReviewSection key={product._id} productId={product._id} />
 
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>
-            Ratings & Reviews
+        <TouchableOpacity
+          style={styles.card}
+          onPress={() => router.push("/reviews")}
+          accessibilityRole="button"
+        >
+          <Text style={styles.linkText}>My Reviews / Write a Review</Text>
+          <Text style={styles.mutedText}>
+            Manage reviews for your delivered purchases.
           </Text>
-
-          <View style={styles.reviewSummary}>
-            <Text style={styles.largeRating}>
-              {rating.toFixed(1)}
-            </Text>
-
-            <View style={styles.reviewInfo}>
-              <View style={styles.stars}>
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <Ionicons
-                    key={star}
-                    name={
-                      rating >= star
-                        ? "star"
-                        : rating >= star - 0.5
-                          ? "star-half"
-                          : "star-outline"
-                    }
-                    size={23}
-                    color="#eab308"
-                  />
-                ))}
-              </View>
-
-              <Text style={styles.mutedText}>
-                Based on {reviewCount} reviews
-              </Text>
-            </View>
-          </View>
-
-          {reviewCount === 0 ? (
-            <Text style={styles.emptyReview}>
-              No customer reviews yet.
-            </Text>
-          ) : null}
-        </View>
+        </TouchableOpacity>
 
       </ScrollView>
 

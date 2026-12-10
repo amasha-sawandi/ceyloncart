@@ -1,4 +1,3 @@
-
 import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 
@@ -23,6 +22,7 @@ import { ScreenContainer } from "../../components/common";
 import CartFeedback from "../../components/common/CartFeedback";
 
 import { THEME } from "../../constants/theme";
+import { useCheckoutStore } from "../../store/checkoutStore";
 import { useCartStore } from "../../store/cartStore";
 
 import {
@@ -250,6 +250,21 @@ export default function CartScreen() {
   const hasUnavailableItems = items.some(
     (item) => !isCartItemAvailable(item)
   );
+
+  const canCheckout = isInitialized && !busy && !error && items.length > 0 && !hasUnavailableItems;
+
+  const handleCheckout = () => {
+    const cart = useCartStore.getState();
+    const checkout = useCheckoutStore.getState();
+    if (checkout.isPlacingOrder) return;
+    if (checkout.requiresOrderVerification) {
+      router.push("/orders");
+      return;
+    }
+    if (!cart.isInitialized || cart.isLoading || cart.isUpdating || cart.error || !cart.items.length || cart.items.some(item => !isCartItemAvailable(item))) return;
+    checkout.resetCheckout();
+    router.push("/checkout");
+  };
 
   return (
     <ScreenContainer padded={false}>
@@ -723,9 +738,10 @@ export default function CartScreen() {
           <TouchableOpacity
             style={[
               styles.checkoutButton,
-              styles.disabled,
+              !canCheckout && styles.disabled,
             ]}
-            disabled
+            disabled={!canCheckout}
+            onPress={handleCheckout}
           >
             <Text style={styles.primaryButtonText}>
               Checkout
