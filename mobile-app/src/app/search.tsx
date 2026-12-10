@@ -1,15 +1,20 @@
 
 import { Ionicons } from "@expo/vector-icons";
+
 import {
   Redirect,
   router,
   useLocalSearchParams,
 } from "expo-router";
 
-import { useEffect, useState } from "react";
+import {
+  useEffect,
+  useState,
+} from "react";
 
 import {
   ActivityIndicator,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -21,24 +26,36 @@ import {
 
 import { ScreenContainer } from "../components/common";
 import { ProductCard } from "../components/product";
+
 import CartFeedback from "../components/common/CartFeedback";
+import WishlistFeedback from "../components/common/WishlistFeedback";
 
 import { THEME } from "../constants/theme";
-import { productService } from "../services";
+
+import { productService } from "../services/productService";
+
 import { useAuthStore } from "../store/authStore";
+import { useWishlistStore } from "../store/wishlistStore";
+
 import { useCartActions } from "../hooks/useCartActions";
+import { useWishlistActions } from "../hooks/useWishlistActions";
 
 import type {
   Product,
   ProductSort,
-} from "../types";
+} from "../types/product";
 
-interface SearchFilters {
+type Feedback = {
+  success: boolean;
+  message: string;
+};
+
+type SearchFilters = {
   sort: ProductSort;
   minPrice?: number;
   maxPrice?: number;
   inStock?: boolean;
-}
+};
 
 const SORT_OPTIONS: {
   label: string;
@@ -52,79 +69,130 @@ const SORT_OPTIONS: {
   { label: "Popular", value: "popular" },
 ];
 
+const DEFAULT_FILTERS: SearchFilters = {
+  sort: "newest",
+};
+
+const PAGE_SIZE = 12;
+
 export default function SearchScreen() {
   const { width } = useWindowDimensions();
 
-  const { q, categoryId } = useLocalSearchParams<{
+  const params = useLocalSearchParams<{
     q?: string;
-    categoryId?: string;
   }>();
 
   const isAuthenticated = useAuthStore(
     (state) => state.isAuthenticated
   );
 
-  // Search States
-  const [search, setSearch] = useState(q || "");
-  const [submittedSearch, setSubmittedSearch] =
-    useState(q || "");
+  const [search, setSearch] = useState(
+    params.q || ""
+  );
 
-  const [selectedCategory, setSelectedCategory] =
-    useState(categoryId || "");
+  const [query, setQuery] = useState(
+    params.q || ""
+  );
 
   const [products, setProducts] =
     useState<Product[]>([]);
 
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] =
+    useState(true);
 
-  // Filter States
+  const [refreshing, setRefreshing] =
+    useState(false);
+
+  const [error, setError] =
+    useState<string | null>(null);
+
   const [showFilters, setShowFilters] =
     useState(false);
 
   const [sort, setSort] =
     useState<ProductSort>("newest");
 
-  const [minPrice, setMinPrice] = useState("");
-  const [maxPrice, setMaxPrice] = useState("");
-  const [inStock, setInStock] = useState(false);
-  const [filterError, setFilterError] = useState("");
+  const [minPrice, setMinPrice] =
+    useState("");
+
+  const [maxPrice, setMaxPrice] =
+    useState("");
+
+  const [inStock, setInStock] =
+    useState(false);
+
+  const [filterError, setFilterError] =
+    useState<string | null>(null);
 
   const [appliedFilters, setAppliedFilters] =
     useState<SearchFilters>({
-      sort: "newest",
+      ...DEFAULT_FILTERS,
     });
 
-  // Pagination States
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
+
+  const [totalPages, setTotalPages] =
+    useState(1);
+
   const [totalProducts, setTotalProducts] =
     useState(0);
 
-  const [refreshKey, setRefreshKey] = useState(0);
+  const [retry, setRetry] = useState(0);
 
-  // Shopping Cart Integration
-  const { handleAddToCart, isCartBusy } =
-    useCartActions();
+  const [cartFeedback, setCartFeedback] =
+    useState<Feedback | null>(null);
 
-  const [cartFeedback, setCartFeedback] = useState<{
-    success: boolean;
-    message: string;
-  } | null>(null);
+  const [wishlistFeedback, setWishlistFeedback] =
+    useState<Feedback | null>(null);
 
-  // Responsive Product Grid
+  // Shopping Cart
+
+  const {
+    isCartBusy,
+    handleAddToCart,
+  } = useCartActions();
+
+  // Wishlist
+
+  const {
+    isWishlistBusy,
+    isProductWishlisted,
+    handleToggleWishlist,
+  } = useWishlistActions();
+
+  const fetchWishlist = useWishlistStore(
+    (state) => state.fetchWishlist
+  );
+
   const columns =
     width >= 1000 ? 4 : width >= 650 ? 3 : 2;
 
-  // Handle Navigation Parameters
-  useEffect(() => {
-    setSearch(q || "");
-    setSubmittedSearch(q || "");
-    setSelectedCategory(categoryId || "");
-    setPage(1);
-  }, [q, categoryId]);
+  const activeFilterCount =
+    Number(appliedFilters.sort !== "newest") +
+    Number(appliedFilters.minPrice !== undefined) +
+    Number(appliedFilters.maxPrice !== undefined) +
+    Number(appliedFilters.inStock === true);
 
-  // Load Search Results
+  // Synchronize Search Parameters
+
+  useEffect(() => {
+    const nextQuery = params.q || "";
+
+    setSearch(nextQuery);
+    setQuery(nextQuery);
+    setPage(1);
+  }, [params.q]);
+
+  // Load Customer Wishlist
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      void fetchWishlist();
+    }
+  }, [isAuthenticated, fetchWishlist]);
+
+  // Fetch Search Results
+
   useEffect(() => {
     if (!isAuthenticated) return;
 
@@ -132,51 +200,61 @@ export default function SearchScreen() {
 
     const loadProducts = async () => {
       setIsLoading(true);
-      setError("");
-      setProducts([]);
+      setError(null);
 
       try {
-        const response =
-          await productService.searchProducts(
-            submittedSearch,
-            {
-              ...appliedFilters,
-              category:
-                selectedCategory || undefined,
-              page,
-              limit: 12,
-            }
-          );
+        const filters = {
+          ...appliedFilters,
+          page,
+          limit: PAGE_SIZE,
+        };
+
+        const response = query.trim()
+          ? await productService.searchProducts(
+              query.trim(),
+              filters
+            )
+          : await productService.getProducts(
+              filters
+            );
 
         if (!Array.isArray(response.data)) {
           throw new Error(
-            "Unexpected product response."
+            "Unexpected product API response."
           );
         }
 
-        if (active) {
-          setProducts(response.data);
+        if (!active) return;
 
-          setTotalPages(
+        setProducts(response.data);
+
+        setTotalPages(
+          Math.max(
+            1,
             response.pagination?.totalPages || 1
-          );
+          )
+        );
 
-          setTotalProducts(
-            response.pagination?.total ??
-              response.data.length
-          );
-        }
-      } catch (error) {
-        console.error("Search error:", error);
+        setTotalProducts(
+          response.pagination?.total ??
+            response.data.length
+        );
+      } catch (err) {
+        if (!active) return;
 
-        if (active) {
-          setError(
-            "Unable to load search results."
-          );
-        }
+        setProducts([]);
+        setTotalProducts(0);
+        setTotalPages(1);
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load products."
+        );
       } finally {
         if (active) {
           setIsLoading(false);
+          setRefreshing(false);
         }
       }
     };
@@ -187,63 +265,64 @@ export default function SearchScreen() {
       active = false;
     };
   }, [
-    submittedSearch,
-    selectedCategory,
+    isAuthenticated,
+    query,
     appliedFilters,
     page,
-    refreshKey,
-    isAuthenticated,
+    retry,
   ]);
 
-  // Authentication Protection
-  if (!isAuthenticated) {
-    return <Redirect href="/login" />;
-  }
-
-  // Back Navigation
-  const handleBack = () => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/home");
-    }
-  };
-
   // Submit Search
+
   const handleSearch = () => {
-    setSubmittedSearch(search.trim());
-    setPage(1);
+    const keyword = search.trim();
+
     setCartFeedback(null);
-    setRefreshKey((value) => value + 1);
+    setWishlistFeedback(null);
+
+    setQuery(keyword);
+    setPage(1);
+
+    router.setParams({
+      q: keyword,
+    });
+
+    setRetry((previous) => previous + 1);
   };
 
   // Clear Search
+
   const handleClearSearch = () => {
     setSearch("");
-    setSubmittedSearch("");
+    setQuery("");
     setPage(1);
+
+    router.setParams({
+      q: "",
+    });
+
+    setRetry((previous) => previous + 1);
   };
 
   // Apply Filters
+
   const handleApplyFilters = () => {
-    setFilterError("");
+    setFilterError(null);
 
-    const minimum =
-      minPrice.trim() === ""
-        ? undefined
-        : Number(minPrice);
+    const minimum = minPrice.trim()
+      ? Number(minPrice)
+      : undefined;
 
-    const maximum =
-      maxPrice.trim() === ""
-        ? undefined
-        : Number(maxPrice);
+    const maximum = maxPrice.trim()
+      ? Number(maxPrice)
+      : undefined;
 
     if (
       minimum !== undefined &&
       (!Number.isFinite(minimum) || minimum < 0)
     ) {
       setFilterError(
-        "Please enter a valid minimum price."
+        "Enter a valid minimum price."
       );
       return;
     }
@@ -253,7 +332,7 @@ export default function SearchScreen() {
       (!Number.isFinite(maximum) || maximum < 0)
     ) {
       setFilterError(
-        "Please enter a valid maximum price."
+        "Enter a valid maximum price."
       );
       return;
     }
@@ -281,559 +360,725 @@ export default function SearchScreen() {
   };
 
   // Reset Filters
+
   const handleResetFilters = () => {
     setSort("newest");
     setMinPrice("");
     setMaxPrice("");
     setInStock(false);
-    setFilterError("");
+    setFilterError(null);
 
     setAppliedFilters({
-      sort: "newest",
+      ...DEFAULT_FILTERS,
     });
 
-    setSelectedCategory("");
     setPage(1);
     setShowFilters(false);
   };
 
-  // Remove Category Filter
-  const handleRemoveCategory = () => {
-    setSelectedCategory("");
-    setPage(1);
+  // Pull to Refresh
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+
+    setCartFeedback(null);
+    setWishlistFeedback(null);
+
+    setRetry((previous) => previous + 1);
+
+    void fetchWishlist();
   };
 
   // Product Details Navigation
-  const handleProductPress = (product: Product) => {
+
+  const handleProductPress = (
+    product: Product
+  ) => {
     router.push({
-      pathname: "/product/[id]" as never,
+      pathname: "/product/[id]",
       params: {
         id: product._id,
       },
     });
   };
 
-  // Add Product to Shopping Cart
+  // Add Product to Cart
+
   const addProductToCart = async (
     product: Product
   ) => {
     if (isCartBusy) return;
 
     setCartFeedback(null);
+    setWishlistFeedback(null);
 
-    const result =
-      await handleAddToCart(product, 1);
+    const result = await handleAddToCart(
+      product,
+      1
+    );
 
     setCartFeedback(result);
   };
 
-  // Active Filter Count
-  const activeFilterCount =
-    Number(appliedFilters.sort !== "newest") +
-    Number(appliedFilters.minPrice !== undefined) +
-    Number(appliedFilters.maxPrice !== undefined) +
-    Number(appliedFilters.inStock === true) +
-    Number(Boolean(selectedCategory));
+  // Toggle Wishlist Product
+
+  const toggleProductWishlist = async (
+    product: Product
+  ) => {
+    if (isWishlistBusy) return;
+
+    setWishlistFeedback(null);
+    setCartFeedback(null);
+
+    const result =
+      await handleToggleWishlist(product);
+
+    setWishlistFeedback(result);
+  };
+
+  // Previous Page
+
+  const handlePreviousPage = () => {
+    if (page <= 1 || isLoading) return;
+
+    setPage((previous) => previous - 1);
+  };
+
+  // Next Page
+
+  const handleNextPage = () => {
+    if (
+      page >= totalPages ||
+      isLoading
+    ) {
+      return;
+    }
+
+    setPage((previous) => previous + 1);
+  };
+
+  // Protected Route
+
+  if (!isAuthenticated) {
+    return <Redirect href="/login" />;
+  }
 
   return (
     <ScreenContainer padded={false}>
 
       {/* Header */}
+
       <View style={styles.header}>
-        <TouchableOpacity
-          style={styles.iconButton}
-          onPress={handleBack}
-          accessibilityLabel="Go back"
-        >
-          <Ionicons
-            name="arrow-back"
-            size={24}
-            color={THEME.colors.text}
-          />
-        </TouchableOpacity>
-
-        <Text style={styles.headerTitle}>
-          Search Products
-        </Text>
-
-        <TouchableOpacity
-          style={styles.iconButton}
-          onPress={() => router.push("/cart")}
-          accessibilityLabel="Shopping cart"
-        >
-          <Ionicons
-            name="cart-outline"
-            size={24}
-            color={THEME.colors.text}
-          />
-        </TouchableOpacity>
-      </View>
-
-      {/* Search Bar */}
-      <View style={styles.searchSection}>
-        <View style={styles.searchContainer}>
-          <Ionicons
-            name="search-outline"
-            size={22}
-            color={THEME.colors.textMuted}
-          />
-
-          <TextInput
-            style={styles.searchInput}
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Search for products..."
-            placeholderTextColor={
-              THEME.colors.textMuted
-            }
-            returnKeyType="search"
-            onSubmitEditing={handleSearch}
-          />
-
-          {search.length > 0 ? (
-            <TouchableOpacity
-              onPress={handleClearSearch}
-              accessibilityLabel="Clear search"
-            >
-              <Ionicons
-                name="close-circle"
-                size={20}
-                color={THEME.colors.textMuted}
-              />
-            </TouchableOpacity>
-          ) : null}
-
+        <View style={styles.headerRow}>
           <TouchableOpacity
-            style={styles.searchButton}
-            onPress={handleSearch}
-            accessibilityLabel="Search products"
+            style={styles.backButton}
+            accessibilityLabel="Go back"
+            onPress={() => {
+              if (router.canGoBack()) {
+                router.back();
+              } else {
+                router.replace("/home");
+              }
+            }}
           >
             <Ionicons
-              name="arrow-forward"
-              size={20}
-              color="#FFFFFF"
+              name="arrow-back"
+              size={24}
+              color={THEME.colors.text}
+            />
+          </TouchableOpacity>
+
+          <View style={styles.headerContent}>
+            <Text style={styles.title}>
+              Search Products
+            </Text>
+
+            <Text style={styles.subtitle}>
+              Find your favorite products
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            style={styles.headerIcon}
+            accessibilityLabel="View wishlist"
+            onPress={() =>
+              router.push("/wishlist")
+            }
+          >
+            <Ionicons
+              name="heart-outline"
+              size={25}
+              color={THEME.colors.primary}
+            />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.headerIcon}
+            accessibilityLabel="View cart"
+            onPress={() =>
+              router.push("/cart")
+            }
+          >
+            <Ionicons
+              name="cart-outline"
+              size={25}
+              color={THEME.colors.primary}
             />
           </TouchableOpacity>
         </View>
 
-        {/* Filter Button */}
-        <TouchableOpacity
-          style={[
-            styles.filterButton,
-            showFilters &&
-              styles.activeFilterButton,
-          ]}
-          onPress={() =>
-            setShowFilters((value) => !value)
-          }
-          accessibilityLabel="Toggle filters"
-        >
-          <Ionicons
-            name="options-outline"
-            size={23}
-            color={
-              showFilters
-                ? "#FFFFFF"
-                : THEME.colors.primary
-            }
-          />
+        {/* Search Bar */}
 
-          {activeFilterCount > 0 ? (
-            <View style={styles.filterBadge}>
-              <Text style={styles.filterBadgeText}>
-                {activeFilterCount}
-              </Text>
-            </View>
-          ) : null}
-        </TouchableOpacity>
+        <View style={styles.searchRow}>
+          <View style={styles.searchContainer}>
+            <Ionicons
+              name="search-outline"
+              size={21}
+              color={THEME.colors.textMuted}
+            />
+
+            <TextInput
+              style={styles.searchInput}
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search products..."
+              placeholderTextColor={
+                THEME.colors.textMuted
+              }
+              returnKeyType="search"
+              onSubmitEditing={handleSearch}
+            />
+
+            {search.length > 0 ? (
+              <TouchableOpacity
+                accessibilityLabel="Clear search"
+                onPress={handleClearSearch}
+              >
+                <Ionicons
+                  name="close-circle"
+                  size={21}
+                  color={THEME.colors.textMuted}
+                />
+              </TouchableOpacity>
+            ) : null}
+
+            <TouchableOpacity
+              style={styles.searchButton}
+              accessibilityLabel="Search"
+              onPress={handleSearch}
+            >
+              <Ionicons
+                name="search"
+                size={20}
+                color="#ffffff"
+              />
+            </TouchableOpacity>
+          </View>
+
+          {/* Filter Button */}
+
+          <TouchableOpacity
+            style={[
+              styles.filterButton,
+              showFilters &&
+                styles.filterButtonActive,
+            ]}
+            accessibilityLabel="Product filters"
+            onPress={() =>
+              setShowFilters((previous) => !previous)
+            }
+          >
+            <Ionicons
+              name="options-outline"
+              size={24}
+              color={
+                showFilters
+                  ? "#ffffff"
+                  : THEME.colors.primary
+              }
+            />
+
+            {activeFilterCount > 0 ? (
+              <View style={styles.filterBadge}>
+                <Text style={styles.filterBadgeText}>
+                  {activeFilterCount}
+                </Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {/* Shopping Cart Feedback */}
+      {/* Cart Feedback */}
+
       {cartFeedback ? (
         <CartFeedback
           message={cartFeedback.message}
           success={cartFeedback.success}
-          onClose={() => setCartFeedback(null)}
-          onViewCart={() => router.push("/cart")}
+          onClose={() =>
+            setCartFeedback(null)
+          }
+          onViewCart={() =>
+            router.push("/cart")
+          }
+        />
+      ) : null}
+
+      {/* Wishlist Feedback */}
+
+      {wishlistFeedback ? (
+        <WishlistFeedback
+          message={wishlistFeedback.message}
+          success={wishlistFeedback.success}
+          onClose={() =>
+            setWishlistFeedback(null)
+          }
+          onViewWishlist={() =>
+            router.push("/wishlist")
+          }
         />
       ) : null}
 
       <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={THEME.colors.primary}
+          />
+        }
       >
-        <View style={styles.page}>
 
-          {/* Active Category Filter */}
-          {selectedCategory ? (
-            <View style={styles.categoryChip}>
-              <Ionicons
-                name="grid-outline"
-                size={16}
-                color={THEME.colors.primary}
-              />
+        {/* Filter Panel */}
 
-              <Text style={styles.categoryChipText}>
-                Category Filter Active
+        {showFilters ? (
+          <View style={styles.filterPanel}>
+            <View style={styles.filterHeader}>
+              <Text style={styles.filterTitle}>
+                Filter & Sort
               </Text>
 
               <TouchableOpacity
-                onPress={handleRemoveCategory}
-                accessibilityLabel="Remove category filter"
+                onPress={handleResetFilters}
               >
-                <Ionicons
-                  name="close"
-                  size={18}
-                  color={THEME.colors.primary}
-                />
+                <Text style={styles.resetText}>
+                  Reset All
+                </Text>
               </TouchableOpacity>
             </View>
-          ) : null}
 
-          {/* Filter Panel */}
-          {showFilters ? (
-            <View style={styles.filterPanel}>
-              <View style={styles.filterHeader}>
-                <Text style={styles.sectionTitle}>
-                  Search Filters
-                </Text>
+            {/* Sort Options */}
 
-                <TouchableOpacity
-                  onPress={() =>
-                    setShowFilters(false)
-                  }
-                  accessibilityLabel="Close filters"
-                >
-                  <Ionicons
-                    name="close"
-                    size={24}
-                    color={THEME.colors.text}
-                  />
-                </TouchableOpacity>
-              </View>
+            <Text style={styles.fieldLabel}>
+              Sort By
+            </Text>
 
-              {/* Sort Options */}
-              <Text style={styles.filterLabel}>
-                Sort By
-              </Text>
+            <View style={styles.sortOptions}>
+              {SORT_OPTIONS.map((option) => {
+                const selected =
+                  sort === option.value;
 
-              <View style={styles.sortOptions}>
-                {SORT_OPTIONS.map((option) => (
+                return (
                   <TouchableOpacity
                     key={option.value}
                     style={[
-                      styles.sortChip,
-                      sort === option.value &&
-                        styles.selectedSortChip,
+                      styles.sortOption,
+                      selected &&
+                        styles.sortOptionActive,
                     ]}
                     onPress={() =>
                       setSort(option.value)
                     }
                   >
+                    {selected ? (
+                      <Ionicons
+                        name="checkmark"
+                        size={16}
+                        color="#ffffff"
+                      />
+                    ) : null}
+
                     <Text
                       style={[
-                        styles.sortChipText,
-                        sort === option.value &&
-                          styles.selectedSortText,
+                        styles.sortOptionText,
+                        selected &&
+                          styles.sortOptionTextActive,
                       ]}
                     >
                       {option.label}
                     </Text>
                   </TouchableOpacity>
-                ))}
-              </View>
-
-              {/* Price Range */}
-              <Text style={styles.filterLabel}>
-                Price Range (LKR)
-              </Text>
-
-              <View style={styles.priceRow}>
-                <View style={styles.priceField}>
-                  <Text style={styles.inputLabel}>
-                    Minimum Price
-                  </Text>
-
-                  <TextInput
-                    style={styles.priceInput}
-                    value={minPrice}
-                    onChangeText={setMinPrice}
-                    placeholder="0"
-                    placeholderTextColor={
-                      THEME.colors.textMuted
-                    }
-                    keyboardType="decimal-pad"
-                  />
-                </View>
-
-                <View style={styles.priceField}>
-                  <Text style={styles.inputLabel}>
-                    Maximum Price
-                  </Text>
-
-                  <TextInput
-                    style={styles.priceInput}
-                    value={maxPrice}
-                    onChangeText={setMaxPrice}
-                    placeholder="Any"
-                    placeholderTextColor={
-                      THEME.colors.textMuted
-                    }
-                    keyboardType="decimal-pad"
-                  />
-                </View>
-              </View>
-
-              {/* Stock Availability */}
-              <TouchableOpacity
-                style={styles.checkboxRow}
-                onPress={() =>
-                  setInStock((value) => !value)
-                }
-                accessibilityRole="checkbox"
-                accessibilityState={{
-                  checked: inStock,
-                }}
-              >
-                <View
-                  style={[
-                    styles.checkbox,
-                    inStock &&
-                      styles.checkedCheckbox,
-                  ]}
-                >
-                  {inStock ? (
-                    <Ionicons
-                      name="checkmark"
-                      size={17}
-                      color="#FFFFFF"
-                    />
-                  ) : null}
-                </View>
-
-                <Text style={styles.checkboxLabel}>
-                  In-stock products only
-                </Text>
-              </TouchableOpacity>
-
-              {/* Filter Validation Error */}
-              {filterError ? (
-                <Text style={styles.errorText}>
-                  {filterError}
-                </Text>
-              ) : null}
-
-              {/* Filter Actions */}
-              <View style={styles.filterActions}>
-                <TouchableOpacity
-                  style={styles.resetButton}
-                  onPress={handleResetFilters}
-                >
-                  <Text style={styles.resetButtonText}>
-                    Reset All
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.applyButton}
-                  onPress={handleApplyFilters}
-                >
-                  <Text style={styles.primaryButtonText}>
-                    Apply Filters
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          ) : null}
-
-          {/* Search Results Header */}
-          <View style={styles.resultsHeader}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.sectionTitle}>
-                {submittedSearch
-                  ? `Results for "${submittedSearch}"`
-                  : "All Products"}
-              </Text>
-
-              {!isLoading && !error ? (
-                <Text style={styles.resultsCount}>
-                  {totalProducts} products found
-                </Text>
-              ) : null}
+                );
+              })}
             </View>
 
-            {activeFilterCount > 0 ? (
-              <TouchableOpacity
-                onPress={handleResetFilters}
-              >
-                <Text style={styles.linkText}>
-                  Clear Filters
+            {/* Price Range */}
+
+            <Text style={styles.fieldLabel}>
+              Price Range (LKR)
+            </Text>
+
+            <View style={styles.priceRow}>
+              <View style={styles.priceField}>
+                <Text style={styles.priceLabel}>
+                  Minimum Price
                 </Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
 
-          {/* Loading State */}
-          {isLoading ? (
-            <View style={styles.stateContainer}>
-              <ActivityIndicator
-                size="large"
-                color={THEME.colors.primary}
-              />
-
-              <Text style={styles.stateText}>
-                Searching products...
-              </Text>
-            </View>
-          ) : error ? (
-
-            /* Error State */
-            <View style={styles.stateContainer}>
-              <Ionicons
-                name="cloud-offline-outline"
-                size={56}
-                color={THEME.colors.error}
-              />
-
-              <Text style={styles.emptyTitle}>
-                Something went wrong
-              </Text>
-
-              <Text style={styles.stateText}>
-                {error}
-              </Text>
-
-              <TouchableOpacity
-                style={styles.primaryButton}
-                onPress={() =>
-                  setRefreshKey((value) => value + 1)
-                }
-              >
-                <Text style={styles.primaryButtonText}>
-                  Try Again
-                </Text>
-              </TouchableOpacity>
-            </View>
-          ) : products.length === 0 ? (
-
-            /* Empty Search Results */
-            <View style={styles.stateContainer}>
-              <View style={styles.emptyIcon}>
-                <Ionicons
-                  name="search-outline"
-                  size={56}
-                  color={THEME.colors.primary}
+                <TextInput
+                  style={styles.priceInput}
+                  value={minPrice}
+                  onChangeText={(value) => {
+                    setMinPrice(value);
+                    setFilterError(null);
+                  }}
+                  placeholder="Rs. 0"
+                  placeholderTextColor={
+                    THEME.colors.textMuted
+                  }
+                  keyboardType="decimal-pad"
                 />
               </View>
 
-              <Text style={styles.emptyTitle}>
-                No products found
+              <Text style={styles.priceSeparator}>
+                —
               </Text>
 
-              <Text style={styles.stateText}>
-                Try another keyword or change
-                your search filters.
+              <View style={styles.priceField}>
+                <Text style={styles.priceLabel}>
+                  Maximum Price
+                </Text>
+
+                <TextInput
+                  style={styles.priceInput}
+                  value={maxPrice}
+                  onChangeText={(value) => {
+                    setMaxPrice(value);
+                    setFilterError(null);
+                  }}
+                  placeholder="No limit"
+                  placeholderTextColor={
+                    THEME.colors.textMuted
+                  }
+                  keyboardType="decimal-pad"
+                />
+              </View>
+            </View>
+
+            {/* Stock Filter */}
+
+            <TouchableOpacity
+              style={styles.checkboxRow}
+              accessibilityRole="checkbox"
+              accessibilityState={{
+                checked: inStock,
+              }}
+              onPress={() =>
+                setInStock((previous) => !previous)
+              }
+            >
+              <View
+                style={[
+                  styles.checkbox,
+                  inStock &&
+                    styles.checkboxActive,
+                ]}
+              >
+                {inStock ? (
+                  <Ionicons
+                    name="checkmark"
+                    size={17}
+                    color="#ffffff"
+                  />
+                ) : null}
+              </View>
+
+              <Text style={styles.checkboxText}>
+                In-stock products only
               </Text>
+            </TouchableOpacity>
+
+            {filterError ? (
+              <Text style={styles.filterError}>
+                {filterError}
+              </Text>
+            ) : null}
+
+            {/* Filter Actions */}
+
+            <View style={styles.filterActions}>
+              <TouchableOpacity
+                style={styles.secondaryButton}
+                onPress={handleResetFilters}
+              >
+                <Text style={styles.secondaryButtonText}>
+                  Reset
+                </Text>
+              </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.primaryButton}
-                onPress={() => {
-                  handleClearSearch();
-                  handleResetFilters();
-                }}
+                style={styles.applyButton}
+                onPress={handleApplyFilters}
               >
-                <Text style={styles.primaryButtonText}>
-                  Browse All Products
+                <Ionicons
+                  name="checkmark-circle-outline"
+                  size={20}
+                  color="#ffffff"
+                />
+
+                <Text style={styles.buttonText}>
+                  Apply Filters
                 </Text>
               </TouchableOpacity>
             </View>
-          ) : (
-            <>
+          </View>
+        ) : null}
 
-              {/* Responsive Product Grid */}
-              <View style={styles.productGrid}>
-                {products.map((product) => (
-                  <View
-                    key={product._id}
-                    style={{
+        {/* Results Header */}
+
+        <View style={styles.resultsHeader}>
+          <View style={styles.resultsInfo}>
+            <Text style={styles.resultsTitle}>
+              {query
+                ? `Results for "${query}"`
+                : "All Products"}
+            </Text>
+
+            <Text style={styles.resultsCount}>
+              {isLoading
+                ? "Searching..."
+                : `${totalProducts} products found`}
+            </Text>
+          </View>
+
+          {activeFilterCount > 0 ? (
+            <TouchableOpacity
+              style={styles.activeFilterChip}
+              onPress={handleResetFilters}
+            >
+              <Text style={styles.activeFilterText}>
+                Clear Filters
+              </Text>
+
+              <Ionicons
+                name="close"
+                size={16}
+                color={THEME.colors.primary}
+              />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        {/* Loading State */}
+
+        {isLoading ? (
+          <View style={styles.center}>
+            <ActivityIndicator
+              size="large"
+              color={THEME.colors.primary}
+            />
+
+            <Text style={styles.loadingText}>
+              Finding products...
+            </Text>
+          </View>
+        ) : error ? (
+
+          /* Error State */
+
+          <View style={styles.errorContainer}>
+            <Ionicons
+              name="alert-circle-outline"
+              size={45}
+              color={THEME.colors.error}
+            />
+
+            <Text style={styles.emptyTitle}>
+              Unable to load products
+            </Text>
+
+            <Text style={styles.errorText}>
+              {error}
+            </Text>
+
+            <TouchableOpacity
+              style={styles.primaryButton}
+              onPress={() =>
+                setRetry(
+                  (previous) => previous + 1
+                )
+              }
+            >
+              <Text style={styles.buttonText}>
+                Try Again
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : products.length === 0 ? (
+
+          /* Empty Search Results */
+
+          <View style={styles.center}>
+            <View style={styles.emptyIcon}>
+              <Ionicons
+                name="search-outline"
+                size={60}
+                color={THEME.colors.primary}
+              />
+            </View>
+
+            <Text style={styles.emptyTitle}>
+              No products found
+            </Text>
+
+            <Text style={styles.emptyText}>
+              Try a different keyword or adjust
+              your filters to find more products.
+            </Text>
+
+            <TouchableOpacity
+              style={styles.primaryButton}
+              onPress={() => {
+                handleClearSearch();
+                handleResetFilters();
+              }}
+            >
+              <Text style={styles.buttonText}>
+                Browse All Products
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <>
+
+            {/* Product Grid */}
+
+            <View style={styles.productGrid}>
+              {products.map((product) => (
+                <View
+                  key={product._id}
+                  style={[
+                    styles.productGridItem,
+                    {
                       width: `${100 / columns}%`,
-                      padding: 5,
-                    }}
-                  >
-                    <ProductCard
-                      product={product}
-                      onPress={() =>
-                        handleProductPress(product)
-                      }
-                      onAddToCart={() => {
-                        if (!isCartBusy) {
-                          void addProductToCart(
-                            product
-                          );
-                        }
-                      }}
-                    />
-                  </View>
-                ))}
-              </View>
+                    },
+                  ]}
+                >
+                  <ProductCard
+                    product={product}
 
-              {/* Pagination */}
-              {totalPages > 1 ? (
-                <View style={styles.pagination}>
-                  <TouchableOpacity
-                    style={[
-                      styles.pageButton,
-                      page <= 1 &&
-                        styles.disabled,
-                    ]}
-                    disabled={page <= 1}
                     onPress={() =>
-                      setPage((value) =>
-                        Math.max(1, value - 1)
+                      handleProductPress(product)
+                    }
+
+                    isWishlisted={
+                      isProductWishlisted(
+                        product._id
                       )
                     }
-                    accessibilityLabel="Previous page"
-                  >
-                    <Ionicons
-                      name="chevron-back"
-                      size={22}
-                      color={THEME.colors.primary}
-                    />
-                  </TouchableOpacity>
 
+                    onWishlistPress={() => {
+                      if (!isWishlistBusy) {
+                        void toggleProductWishlist(
+                          product
+                        );
+                      }
+                    }}
+
+                    onAddToCart={() => {
+                      if (!isCartBusy) {
+                        void addProductToCart(
+                          product
+                        );
+                      }
+                    }}
+                  />
+                </View>
+              ))}
+            </View>
+
+            {/* Pagination */}
+
+            {totalPages > 1 ? (
+              <View style={styles.pagination}>
+                <TouchableOpacity
+                  disabled={
+                    page <= 1 || isLoading
+                  }
+                  style={[
+                    styles.pageButton,
+                    page <= 1 &&
+                      styles.disabledButton,
+                  ]}
+                  onPress={handlePreviousPage}
+                >
+                  <Ionicons
+                    name="chevron-back"
+                    size={19}
+                    color={THEME.colors.primary}
+                  />
+
+                  <Text style={styles.pageButtonText}>
+                    Previous
+                  </Text>
+                </TouchableOpacity>
+
+                <View style={styles.pageIndicator}>
                   <Text style={styles.pageText}>
                     Page {page} of {totalPages}
                   </Text>
-
-                  <TouchableOpacity
-                    style={[
-                      styles.pageButton,
-                      page >= totalPages &&
-                        styles.disabled,
-                    ]}
-                    disabled={page >= totalPages}
-                    onPress={() =>
-                      setPage((value) =>
-                        Math.min(
-                          totalPages,
-                          value + 1
-                        )
-                      )
-                    }
-                    accessibilityLabel="Next page"
-                  >
-                    <Ionicons
-                      name="chevron-forward"
-                      size={22}
-                      color={THEME.colors.primary}
-                    />
-                  </TouchableOpacity>
                 </View>
-              ) : null}
-            </>
-          )}
-        </View>
+
+                <TouchableOpacity
+                  disabled={
+                    page >= totalPages ||
+                    isLoading
+                  }
+                  style={[
+                    styles.pageButton,
+                    page >= totalPages &&
+                      styles.disabledButton,
+                  ]}
+                  onPress={handleNextPage}
+                >
+                  <Text style={styles.pageButtonText}>
+                    Next
+                  </Text>
+
+                  <Ionicons
+                    name="chevron-forward"
+                    size={19}
+                    color={THEME.colors.primary}
+                  />
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
+          </>
+        )}
+
+        {/* Continue Shopping */}
+
+        <TouchableOpacity
+          style={styles.continueButton}
+          onPress={() =>
+            router.push("/home")
+          }
+        >
+          <Ionicons
+            name="arrow-back"
+            size={18}
+            color={THEME.colors.primary}
+          />
+
+          <Text style={styles.continueText}>
+            Back to Home
+          </Text>
+        </TouchableOpacity>
+
       </ScrollView>
     </ScreenContainer>
   );
@@ -841,88 +1086,111 @@ export default function SearchScreen() {
 
 const styles = StyleSheet.create({
   header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
     backgroundColor: THEME.colors.surface,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
     borderBottomWidth: 1,
     borderBottomColor: THEME.colors.border,
+    gap: 16,
   },
 
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: THEME.colors.text,
-  },
-
-  iconButton: {
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  searchSection: {
+  headerRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    padding: 16,
-    backgroundColor: THEME.colors.surface,
+  },
+
+  headerContent: {
+    flex: 1,
+  },
+
+  title: {
+    fontSize: 22,
+    fontWeight: "800",
+    color: THEME.colors.text,
+  },
+
+  subtitle: {
+    fontSize: 12,
+    color: THEME.colors.textMuted,
+    marginTop: 4,
+  },
+
+  backButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: THEME.colors.background,
+  },
+
+  headerIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: THEME.colors.background,
+  },
+
+  searchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
   },
 
   searchContainer: {
     flex: 1,
-    minWidth: 0,
-    minHeight: 50,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 12,
     borderWidth: 1,
     borderColor: THEME.colors.border,
-    borderRadius: 10,
+    borderRadius: 12,
     backgroundColor: THEME.colors.background,
+    paddingLeft: 12,
+    paddingRight: 5,
+    paddingVertical: 5,
+    gap: 8,
   },
 
   searchInput: {
     flex: 1,
-    minWidth: 0,
+    minHeight: 40,
     fontSize: 14,
-    paddingVertical: 12,
     color: THEME.colors.text,
   },
 
   searchButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 7,
+    width: 40,
+    height: 40,
+    borderRadius: 8,
     backgroundColor: THEME.colors.primary,
     alignItems: "center",
     justifyContent: "center",
   },
 
   filterButton: {
-    width: 50,
-    height: 50,
+    width: 52,
+    height: 52,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: THEME.colors.primary,
-    borderRadius: 10,
+    backgroundColor: THEME.colors.surface,
     alignItems: "center",
     justifyContent: "center",
   },
 
-  activeFilterButton: {
+  filterButtonActive: {
     backgroundColor: THEME.colors.primary,
   },
 
   filterBadge: {
     position: "absolute",
-    top: -6,
-    right: -6,
-    minWidth: 20,
-    height: 20,
+    top: -5,
+    right: -5,
+    minWidth: 19,
+    height: 19,
     borderRadius: 10,
     paddingHorizontal: 4,
     backgroundColor: THEME.colors.error,
@@ -932,45 +1200,29 @@ const styles = StyleSheet.create({
 
   filterBadgeText: {
     fontSize: 10,
-    fontWeight: "700",
-    color: "#FFFFFF",
+    fontWeight: "800",
+    color: "#ffffff",
   },
 
-  scrollContent: {
-    flexGrow: 1,
-    paddingBottom: 30,
+  scroll: {
+    flex: 1,
+    backgroundColor: THEME.colors.background,
   },
 
-  page: {
+  content: {
     width: "100%",
     maxWidth: 1200,
     alignSelf: "center",
     padding: 16,
-  },
-
-  categoryChip: {
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: THEME.colors.primaryLight,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 20,
-    marginBottom: 16,
-  },
-
-  categoryChipText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: THEME.colors.primary,
+    paddingBottom: 40,
+    flexGrow: 1,
   },
 
   filterPanel: {
     backgroundColor: THEME.colors.surface,
     borderWidth: 1,
     borderColor: THEME.colors.border,
-    borderRadius: 14,
+    borderRadius: 16,
     padding: 18,
     marginBottom: 22,
   },
@@ -982,13 +1234,19 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
 
-  sectionTitle: {
+  filterTitle: {
     fontSize: 20,
     fontWeight: "800",
     color: THEME.colors.text,
   },
 
-  filterLabel: {
+  resetText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: THEME.colors.primary,
+  },
+
+  fieldLabel: {
     fontSize: 15,
     fontWeight: "700",
     color: THEME.colors.text,
@@ -1002,87 +1260,99 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
 
-  sortChip: {
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    borderRadius: 8,
+  sortOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
     borderWidth: 1,
     borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.background,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
 
-  selectedSortChip: {
+  sortOptionActive: {
     backgroundColor: THEME.colors.primary,
     borderColor: THEME.colors.primary,
   },
 
-  sortChipText: {
+  sortOptionText: {
     fontSize: 12,
     fontWeight: "600",
-    color: THEME.colors.textSecondary,
+    color: THEME.colors.text,
   },
 
-  selectedSortText: {
-    color: "#FFFFFF",
+  sortOptionTextActive: {
+    color: "#ffffff",
   },
 
   priceRow: {
     flexDirection: "row",
-    gap: 12,
+    alignItems: "center",
+    gap: 10,
     marginBottom: 22,
   },
 
   priceField: {
     flex: 1,
-    minWidth: 0,
   },
 
-  inputLabel: {
+  priceLabel: {
     fontSize: 12,
-    color: THEME.colors.textSecondary,
+    color: THEME.colors.textMuted,
     marginBottom: 8,
   },
 
   priceInput: {
     minHeight: 46,
-    paddingHorizontal: 12,
     borderWidth: 1,
     borderColor: THEME.colors.border,
-    borderRadius: 8,
-    color: THEME.colors.text,
+    borderRadius: 9,
+    paddingHorizontal: 12,
     fontSize: 14,
+    color: THEME.colors.text,
+    backgroundColor: THEME.colors.background,
+  },
+
+  priceSeparator: {
+    fontSize: 18,
+    color: THEME.colors.textMuted,
+    marginTop: 22,
   },
 
   checkboxRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    marginBottom: 20,
+    marginBottom: 22,
   },
 
   checkbox: {
     width: 23,
     height: 23,
-    borderWidth: 1,
-    borderColor: THEME.colors.border,
     borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: THEME.colors.border,
     alignItems: "center",
     justifyContent: "center",
   },
 
-  checkedCheckbox: {
+  checkboxActive: {
     backgroundColor: THEME.colors.primary,
     borderColor: THEME.colors.primary,
   },
 
-  checkboxLabel: {
+  checkboxText: {
     fontSize: 14,
+    fontWeight: "600",
     color: THEME.colors.text,
   },
 
-  errorText: {
+  filterError: {
     fontSize: 13,
     color: THEME.colors.error,
-    marginBottom: 14,
+    marginBottom: 15,
   },
 
   filterActions: {
@@ -1090,60 +1360,77 @@ const styles = StyleSheet.create({
     gap: 12,
   },
 
-  resetButton: {
+  secondaryButton: {
     flex: 1,
-    minHeight: 44,
-    borderWidth: 1,
-    borderColor: THEME.colors.border,
-    borderRadius: 9,
     alignItems: "center",
     justifyContent: "center",
+    padding: 14,
+    borderWidth: 1,
+    borderColor: THEME.colors.border,
+    borderRadius: 10,
   },
 
-  resetButtonText: {
-    fontSize: 13,
+  secondaryButtonText: {
+    fontSize: 14,
     fontWeight: "700",
     color: THEME.colors.text,
   },
 
   applyButton: {
-    flex: 1,
-    minHeight: 44,
-    backgroundColor: THEME.colors.primary,
-    borderRadius: 9,
+    flex: 2,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-  },
-
-  primaryButton: {
+    gap: 8,
+    padding: 14,
+    borderRadius: 10,
     backgroundColor: THEME.colors.primary,
-    paddingHorizontal: 24,
-    paddingVertical: 13,
-    borderRadius: 9,
   },
 
-  primaryButtonText: {
-    fontSize: 13,
+  buttonText: {
+    fontSize: 14,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: "#ffffff",
+    textAlign: "center",
   },
 
   resultsHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 12,
+    gap: 10,
     marginBottom: 18,
+  },
+
+  resultsInfo: {
+    flex: 1,
+  },
+
+  resultsTitle: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: THEME.colors.text,
   },
 
   resultsCount: {
     fontSize: 13,
-    color: THEME.colors.textSecondary,
+    color: THEME.colors.textMuted,
     marginTop: 6,
   },
 
-  linkText: {
-    fontSize: 12,
+  activeFilterChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: THEME.colors.primary,
+  },
+
+  activeFilterText: {
+    fontSize: 11,
     fontWeight: "700",
     color: THEME.colors.primary,
   },
@@ -1154,62 +1441,126 @@ const styles = StyleSheet.create({
     marginHorizontal: -5,
   },
 
-  stateContainer: {
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 65,
-    paddingHorizontal: 20,
-    gap: 16,
+  productGridItem: {
+    padding: 5,
   },
 
-  stateText: {
+  center: {
+    minHeight: 330,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 25,
+    gap: 15,
+  },
+
+  loadingText: {
     fontSize: 14,
-    lineHeight: 22,
-    textAlign: "center",
-    color: THEME.colors.textSecondary,
+    color: THEME.colors.textMuted,
+  },
+
+  emptyIcon: {
+    width: 115,
+    height: 115,
+    borderRadius: 58,
+    backgroundColor: THEME.colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 8,
   },
 
   emptyTitle: {
     fontSize: 20,
     fontWeight: "800",
-    textAlign: "center",
     color: THEME.colors.text,
+    textAlign: "center",
   },
 
-  emptyIcon: {
-    width: 110,
-    height: 110,
-    borderRadius: 55,
-    backgroundColor: THEME.colors.primaryLight,
+  emptyText: {
+    fontSize: 14,
+    color: THEME.colors.textMuted,
+    textAlign: "center",
+    lineHeight: 22,
+    maxWidth: 320,
+  },
+
+  errorContainer: {
+    backgroundColor: THEME.colors.surface,
+    borderRadius: 14,
+    padding: 25,
     alignItems: "center",
     justifyContent: "center",
+    gap: 14,
+  },
+
+  errorText: {
+    fontSize: 14,
+    color: THEME.colors.error,
+    textAlign: "center",
+    lineHeight: 22,
+  },
+
+  primaryButton: {
+    backgroundColor: THEME.colors.primary,
+    borderRadius: 10,
+    paddingHorizontal: 22,
+    paddingVertical: 14,
+    marginTop: 8,
   },
 
   pagination: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 20,
-    marginTop: 28,
+    justifyContent: "space-between",
+    gap: 8,
+    marginTop: 25,
   },
 
   pageButton: {
-    width: 42,
-    height: 42,
-    borderWidth: 1,
-    borderColor: THEME.colors.border,
-    borderRadius: 8,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.surface,
+  },
+
+  pageButtonText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: THEME.colors.primary,
+  },
+
+  disabledButton: {
+    opacity: 0.4,
+  },
+
+  pageIndicator: {
+    flex: 1,
+    alignItems: "center",
   },
 
   pageText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: THEME.colors.textMuted,
   },
 
-  disabled: {
-    opacity: 0.4,
+  continueButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    padding: 20,
+    marginTop: 15,
+  },
+
+  continueText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: THEME.colors.primary,
   },
 });

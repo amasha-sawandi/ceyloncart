@@ -1,12 +1,13 @@
 
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, Tabs } from "expo-router";
-
 import { useEffect } from "react";
 
 import { THEME } from "../../constants/theme";
+
 import { useAuthStore } from "../../store/authStore";
 import { useCartStore } from "../../store/cartStore";
+import { useWishlistStore } from "../../store/wishlistStore";
 
 export default function TabsLayout() {
   const isAuthenticated = useAuthStore(
@@ -17,7 +18,9 @@ export default function TabsLayout() {
     (state) => state.user
   );
 
-  const totalQuantity = useCartStore(
+  // Shopping Cart Store
+
+  const cartQuantity = useCartStore(
     (state) => state.summary.totalQuantity
   );
 
@@ -29,36 +32,67 @@ export default function TabsLayout() {
     (state) => state.resetCart
   );
 
-  // Initialize cart for the authenticated customer
+  // Wishlist Store
+
+  const wishlistQuantity = useWishlistStore(
+    (state) => state.summary.totalItems
+  );
+
+  const fetchWishlist = useWishlistStore(
+    (state) => state.fetchWishlist
+  );
+
+  const resetWishlist = useWishlistStore(
+    (state) => state.resetWishlist
+  );
+
+  // Initialize Customer Stores
+
   useEffect(() => {
     resetCart();
+    resetWishlist();
 
-    if (isAuthenticated && user) {
+    if (isAuthenticated && user?.email) {
       void fetchCart();
+      void fetchWishlist();
     }
 
     return () => {
       resetCart();
+      resetWishlist();
     };
   }, [
     isAuthenticated,
     user?.email,
     fetchCart,
     resetCart,
+    fetchWishlist,
+    resetWishlist,
   ]);
 
-  // Authentication Protection
+  // Protected Navigation
+
   if (!isAuthenticated) {
     return <Redirect href="/login" />;
   }
 
   // Dynamic Cart Badge
+
   const cartBadge =
-    totalQuantity > 99
-      ? "99+"
-      : totalQuantity > 0
-        ? totalQuantity
-        : undefined;
+    cartQuantity > 0
+      ? cartQuantity > 99
+        ? "99+"
+        : cartQuantity
+      : undefined;
+
+  // Dynamic Wishlist Badge
+
+  const wishlistBadge =
+    wishlistQuantity > 0
+      ? wishlistQuantity > 99
+        ? "99+"
+        : wishlistQuantity
+      : undefined;
 
   return (
     <Tabs
@@ -71,8 +105,6 @@ export default function TabsLayout() {
         tabBarInactiveTintColor:
           THEME.colors.textMuted,
 
-        tabBarHideOnKeyboard: true,
-
         tabBarStyle: {
           backgroundColor:
             THEME.colors.surface,
@@ -81,29 +113,42 @@ export default function TabsLayout() {
             THEME.colors.border,
 
           borderTopWidth: 1,
-          paddingTop: 6,
+          paddingTop: 7,
+          paddingBottom: 7,
+          height: 65,
         },
 
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: "600",
         },
+
+        tabBarBadgeStyle: {
+          backgroundColor:
+            THEME.colors.error,
+
+          color: "#ffffff",
+          fontSize: 10,
+          fontWeight: "700",
+        },
       }}
     >
+
       {/* Home Tab */}
+
       <Tabs.Screen
         name="home"
         options={{
           title: "Home",
 
-          tabBarIcon: ({ size, focused }) => (
+          tabBarIcon: ({ focused }) => (
             <Ionicons
               name={
                 focused
                   ? "home"
                   : "home-outline"
               }
-              size={size}
+              size={24}
               color={
                 focused
                   ? THEME.colors.primary
@@ -115,19 +160,20 @@ export default function TabsLayout() {
       />
 
       {/* Categories Tab */}
+
       <Tabs.Screen
         name="categories"
         options={{
           title: "Categories",
 
-          tabBarIcon: ({ size, focused }) => (
+          tabBarIcon: ({ focused }) => (
             <Ionicons
               name={
                 focused
                   ? "grid"
                   : "grid-outline"
               }
-              size={size}
+              size={24}
               color={
                 focused
                   ? THEME.colors.primary
@@ -139,19 +185,22 @@ export default function TabsLayout() {
       />
 
       {/* Wishlist Tab */}
+
       <Tabs.Screen
         name="wishlist"
         options={{
           title: "Wishlist",
 
-          tabBarIcon: ({ size, focused }) => (
+          tabBarBadge: wishlistBadge,
+
+          tabBarIcon: ({ focused }) => (
             <Ionicons
               name={
                 focused
                   ? "heart"
                   : "heart-outline"
               }
-              size={size}
+              size={25}
               color={
                 focused
                   ? THEME.colors.primary
@@ -163,6 +212,7 @@ export default function TabsLayout() {
       />
 
       {/* Shopping Cart Tab */}
+
       <Tabs.Screen
         name="cart"
         options={{
@@ -170,23 +220,14 @@ export default function TabsLayout() {
 
           tabBarBadge: cartBadge,
 
-          tabBarBadgeStyle: {
-            backgroundColor:
-              THEME.colors.error,
-
-            color: "#FFFFFF",
-            fontSize: 10,
-            fontWeight: "700",
-          },
-
-          tabBarIcon: ({ size, focused }) => (
+          tabBarIcon: ({ focused }) => (
             <Ionicons
               name={
                 focused
                   ? "cart"
                   : "cart-outline"
               }
-              size={size}
+              size={25}
               color={
                 focused
                   ? THEME.colors.primary
@@ -198,19 +239,20 @@ export default function TabsLayout() {
       />
 
       {/* Account Tab */}
+
       <Tabs.Screen
         name="account"
         options={{
           title: "Account",
 
-          tabBarIcon: ({ size, focused }) => (
+          tabBarIcon: ({ focused }) => (
             <Ionicons
               name={
                 focused
                   ? "person"
                   : "person-outline"
               }
-              size={size}
+              size={24}
               color={
                 focused
                   ? THEME.colors.primary
@@ -220,6 +262,7 @@ export default function TabsLayout() {
           ),
         }}
       />
+
     </Tabs>
   );
 }
