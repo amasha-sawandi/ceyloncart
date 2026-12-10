@@ -7,10 +7,25 @@ import type {
   ProductListResponse,
 } from "../types/product";
 
-interface ProductResponse {
+interface BackendProductListResponse {
   success: boolean;
   message?: string;
-  data: Product;
+  count?: number;
+  products: Product[];
+  pagination?: {
+    currentPage: number;
+    limit: number;
+    totalProducts: number;
+    totalPages: number;
+    hasNextPage: boolean;
+    hasPreviousPage: boolean;
+  };
+}
+
+interface BackendProductResponse {
+  success: boolean;
+  message?: string;
+  product: Product;
 }
 
 export const productService = {
@@ -18,25 +33,53 @@ export const productService = {
     filters: ProductFilters = {}
   ): Promise<ProductListResponse> {
     const response =
-      await apiClient.get<ProductListResponse>(
+      await apiClient.get<BackendProductListResponse>(
         "/products",
         {
           params: filters,
         }
       );
 
-    return response.data;
+    const result = response.data;
+
+    if (!result.success || !Array.isArray(result.products)) {
+      throw new Error(
+        result.message || "Unable to load products."
+      );
+    }
+
+    return {
+      success: result.success,
+      message: result.message,
+      data: result.products,
+      pagination: result.pagination
+        ? {
+            page: result.pagination.currentPage,
+            limit: result.pagination.limit,
+            total: result.pagination.totalProducts,
+            totalPages: result.pagination.totalPages,
+          }
+        : undefined,
+    };
   },
 
   async getProductById(
     productId: string
   ): Promise<Product> {
     const response =
-      await apiClient.get<ProductResponse>(
-        `/products/${productId}`
+      await apiClient.get<BackendProductResponse>(
+        `/products/${encodeURIComponent(productId)}`
       );
 
-    return response.data.data;
+    const result = response.data;
+
+    if (!result.success || !result.product) {
+      throw new Error(
+        result.message || "Unable to load product."
+      );
+    }
+
+    return result.product;
   },
 
   async getFeaturedProducts(

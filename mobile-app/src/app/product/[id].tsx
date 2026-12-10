@@ -19,9 +19,12 @@ import {
 } from "react-native";
 
 import { ScreenContainer } from "../../components/common";
+import CartFeedback from "../../components/common/CartFeedback";
+
 import { THEME } from "../../constants/theme";
 import { productService } from "../../services";
 import { useAuthStore } from "../../store/authStore";
+import { useCartActions } from "../../hooks/useCartActions";
 
 import type { Product } from "../../types";
 
@@ -50,6 +53,16 @@ export default function ProductDetailsScreen() {
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
 
+  // Shopping Cart Integration
+  const { handleAddToCart, isCartBusy } =
+    useCartActions();
+
+  const [cartFeedback, setCartFeedback] = useState<{
+    success: boolean;
+    message: string;
+  } | null>(null);
+
+  // Load Product Details
   useEffect(() => {
     if (!isAuthenticated) return;
 
@@ -61,6 +74,7 @@ export default function ProductDetailsScreen() {
       setProduct(null);
       setQuantity(1);
       setSelectedImage(0);
+      setCartFeedback(null);
 
       try {
         if (!id) {
@@ -95,10 +109,12 @@ export default function ProductDetailsScreen() {
     };
   }, [id, retry, isAuthenticated]);
 
+  // Authentication Protection
   if (!isAuthenticated) {
     return <Redirect href="/login" />;
   }
 
+  // Back Navigation
   const handleBack = () => {
     if (router.canGoBack()) {
       router.back();
@@ -107,6 +123,21 @@ export default function ProductDetailsScreen() {
     }
   };
 
+  // Add Product to Shopping Cart
+  const addProductToCart = async () => {
+    if (!product || isCartBusy) return;
+
+    setCartFeedback(null);
+
+    const result = await handleAddToCart(
+      product,
+      quantity
+    );
+
+    setCartFeedback(result);
+  };
+
+  // Loading State
   if (isLoading) {
     return (
       <ScreenContainer>
@@ -124,6 +155,7 @@ export default function ProductDetailsScreen() {
     );
   }
 
+  // Error State
   if (error || !product) {
     return (
       <ScreenContainer>
@@ -139,7 +171,7 @@ export default function ProductDetailsScreen() {
           </Text>
 
           <TouchableOpacity
-            style={styles.primaryButton}
+            style={styles.retryButton}
             onPress={() => setRetry((value) => value + 1)}
           >
             <Text style={styles.primaryButtonText}>
@@ -157,38 +189,45 @@ export default function ProductDetailsScreen() {
     );
   }
 
+  // Product Images
   const images = (product.images || [])
     .map((image) =>
       typeof image === "string" ? image : image.url
     )
     .filter(Boolean);
 
+  // Product Pricing
   const sellingPrice = getProductPrice(product);
   const discount = getDiscountPercentage(product);
   const inStock = isProductInStock(product);
 
+  // Seller Information
   const sellerName =
     typeof product.seller === "object"
       ? product.seller?.name
       : null;
 
+  // Category Information
   const categoryName =
     typeof product.category === "object"
       ? product.category?.name
       : null;
 
+  // Increase Quantity
   const increaseQuantity = () => {
     setQuantity((value) =>
       Math.min(value + 1, product.stock)
     );
   };
 
+  // Decrease Quantity
   const decreaseQuantity = () => {
     setQuantity((value) => Math.max(1, value - 1));
   };
 
   return (
     <ScreenContainer padded={false}>
+
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity
@@ -220,12 +259,23 @@ export default function ProductDetailsScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* Shopping Cart Feedback */}
+      {cartFeedback ? (
+        <CartFeedback
+          message={cartFeedback.message}
+          success={cartFeedback.success}
+          onClose={() => setCartFeedback(null)}
+          onViewCart={() => router.push("/cart")}
+        />
+      ) : null}
+
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
         <View style={styles.page}>
-          {/* Product Image */}
+
+          {/* Product Main Image */}
           <View style={styles.imageContainer}>
             {images[selectedImage] ? (
               <Image
@@ -243,6 +293,7 @@ export default function ProductDetailsScreen() {
               />
             )}
 
+            {/* Discount Badge */}
             {discount > 0 ? (
               <View style={styles.discountBadge}>
                 <Text style={styles.discountText}>
@@ -252,7 +303,7 @@ export default function ProductDetailsScreen() {
             ) : null}
           </View>
 
-          {/* Image Gallery */}
+          {/* Product Image Gallery */}
           {images.length > 1 ? (
             <ScrollView
               horizontal
@@ -268,7 +319,9 @@ export default function ProductDetailsScreen() {
                     selectedImage === index &&
                       styles.selectedThumbnail,
                   ]}
-                  accessibilityLabel={`Product image ${index + 1}`}
+                  accessibilityLabel={
+                    `Product image ${index + 1}`
+                  }
                 >
                   <Image
                     source={{ uri: image }}
@@ -292,6 +345,7 @@ export default function ProductDetailsScreen() {
               {product.name}
             </Text>
 
+            {/* Product Price */}
             <View style={styles.priceRow}>
               <Text style={styles.price}>
                 {formatPrice(sellingPrice)}
@@ -304,6 +358,7 @@ export default function ProductDetailsScreen() {
               ) : null}
             </View>
 
+            {/* Product Rating */}
             <View style={styles.ratingRow}>
               <Ionicons
                 name="star"
@@ -320,6 +375,7 @@ export default function ProductDetailsScreen() {
               </Text>
             </View>
 
+            {/* Stock Availability */}
             <Text
               style={[
                 styles.stockText,
@@ -343,13 +399,17 @@ export default function ProductDetailsScreen() {
             </Text>
 
             <View style={styles.quantityRow}>
+
+              {/* Decrease Quantity */}
               <TouchableOpacity
                 style={[
                   styles.quantityButton,
-                  quantity <= 1 && styles.disabled,
+                  (quantity <= 1 || isCartBusy) &&
+                    styles.disabled,
                 ]}
                 onPress={decreaseQuantity}
-                disabled={quantity <= 1}
+                disabled={quantity <= 1 || isCartBusy}
+                accessibilityLabel="Decrease quantity"
               >
                 <Ionicons
                   name="remove"
@@ -362,17 +422,22 @@ export default function ProductDetailsScreen() {
                 {quantity}
               </Text>
 
+              {/* Increase Quantity */}
               <TouchableOpacity
                 style={[
                   styles.quantityButton,
                   (!inStock ||
-                    quantity >= product.stock) &&
+                    quantity >= product.stock ||
+                    isCartBusy) &&
                     styles.disabled,
                 ]}
                 onPress={increaseQuantity}
                 disabled={
-                  !inStock || quantity >= product.stock
+                  !inStock ||
+                  quantity >= product.stock ||
+                  isCartBusy
                 }
+                accessibilityLabel="Increase quantity"
               >
                 <Ionicons
                   name="add"
@@ -381,19 +446,22 @@ export default function ProductDetailsScreen() {
                 />
               </TouchableOpacity>
 
+              {/* Subtotal */}
               <View style={styles.totalContainer}>
                 <Text style={styles.secondaryText}>
                   Subtotal
                 </Text>
 
                 <Text style={styles.totalPrice}>
-                  {formatPrice(sellingPrice * quantity)}
+                  {formatPrice(
+                    sellingPrice * quantity
+                  )}
                 </Text>
               </View>
             </View>
           </View>
 
-          {/* Description */}
+          {/* Product Description */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>
               Product Description
@@ -405,7 +473,7 @@ export default function ProductDetailsScreen() {
             </Text>
           </View>
 
-          {/* Specifications */}
+          {/* Product Specifications */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>
               Specifications
@@ -467,7 +535,7 @@ export default function ProductDetailsScreen() {
             </View>
           </View>
 
-          {/* Reviews Summary */}
+          {/* Ratings and Reviews */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>
               Ratings & Reviews
@@ -476,6 +544,23 @@ export default function ProductDetailsScreen() {
             <Text style={styles.reviewRating}>
               {(product.rating ?? 0).toFixed(1)} / 5
             </Text>
+
+            <View style={styles.reviewStars}>
+              {[1, 2, 3, 4, 5].map((star) => (
+                <Ionicons
+                  key={star}
+                  name={
+                    star <= (product.rating ?? 0)
+                      ? "star"
+                      : star - 0.5 <= (product.rating ?? 0)
+                        ? "star-half"
+                        : "star-outline"
+                  }
+                  size={22}
+                  color="#EAB308"
+                />
+              ))}
+            </View>
 
             <Text style={styles.secondaryText}>
               Based on {product.numReviews ?? 0} reviews
@@ -486,24 +571,40 @@ export default function ProductDetailsScreen() {
 
       {/* Purchase Actions */}
       <View style={styles.bottomBar}>
+
+        {/* Add to Cart Button */}
         <TouchableOpacity
           style={[
             styles.outlineButton,
-            styles.disabled,
+            (!inStock || isCartBusy) &&
+              styles.disabled,
           ]}
-          disabled
+          disabled={!inStock || isCartBusy}
+          onPress={() => void addProductToCart()}
         >
-          <Ionicons
-            name="cart-outline"
-            size={20}
-            color={THEME.colors.primary}
-          />
+          {isCartBusy ? (
+            <ActivityIndicator
+              size="small"
+              color={THEME.colors.primary}
+            />
+          ) : (
+            <Ionicons
+              name="cart-outline"
+              size={20}
+              color={THEME.colors.primary}
+            />
+          )}
 
           <Text style={styles.outlineButtonText}>
-            Add to Cart
+            {!inStock
+              ? "Out of Stock"
+              : isCartBusy
+                ? "Please wait..."
+                : "Add to Cart"}
           </Text>
         </TouchableOpacity>
 
+        {/* Buy Now Button */}
         <TouchableOpacity
           style={[
             styles.primaryButton,
@@ -763,6 +864,13 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
 
+  reviewStars: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginBottom: 10,
+  },
+
   bottomBar: {
     flexDirection: "row",
     gap: 12,
@@ -774,8 +882,6 @@ const styles = StyleSheet.create({
 
   primaryButton: {
     flex: 1,
-    flexGrow: 1,
-    flexShrink: 0,
     minHeight: 46,
     backgroundColor: THEME.colors.primary,
     borderRadius: 10,
@@ -808,6 +914,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "700",
     color: THEME.colors.primary,
+  },
+
+  retryButton: {
+    backgroundColor: THEME.colors.primary,
+    borderRadius: 10,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
   },
 
   disabled: {

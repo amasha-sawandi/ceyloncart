@@ -4,6 +4,7 @@ import axios from "axios";
 import { AuthState } from "../types/auth";
 import { authService } from "../services/authService";
 import { tokenStorage } from "../utils/tokenStorage";
+import { useCartStore } from "./cartStore";
 
 function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
@@ -156,6 +157,8 @@ export const useAuthStore = create<AuthState>(
     // =====================================
 
     logout: async () => {
+          useCartStore.getState().resetCart();
+
       set({
         isLoading: true,
         error: null,

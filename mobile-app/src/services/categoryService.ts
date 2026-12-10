@@ -9,13 +9,15 @@ import type {
 interface CategoryListResponse {
   success: boolean;
   message?: string;
-  data: Category[];
+  count?: number;
+  categories: Category[];
 }
 
 interface CategoryResponse {
   success: boolean;
   message?: string;
-  data: Category;
+  category?: Category;
+  data?: Category;
 }
 
 export const categoryService = {
@@ -30,7 +32,18 @@ export const categoryService = {
         }
       );
 
-    return response.data.data;
+    const result = response.data;
+
+    if (
+      !result.success ||
+      !Array.isArray(result.categories)
+    ) {
+      throw new Error(
+        result.message || "Unable to load categories."
+      );
+    }
+
+    return result.categories;
   },
 
   async getCategoryById(
@@ -38,9 +51,18 @@ export const categoryService = {
   ): Promise<Category> {
     const response =
       await apiClient.get<CategoryResponse>(
-        `/categories/${categoryId}`
+        `/categories/${encodeURIComponent(categoryId)}`
       );
 
-    return response.data.data;
+    const result = response.data;
+    const category = result.category ?? result.data;
+
+    if (!result.success || !category) {
+      throw new Error(
+        result.message || "Unable to load category."
+      );
+    }
+
+    return category;
   },
 };

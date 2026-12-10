@@ -1,6 +1,7 @@
 
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
+
 import {
   useCallback,
   useEffect,
@@ -22,6 +23,8 @@ import {
 
 import { ScreenContainer } from "../../components/common";
 import { ProductCard } from "../../components/product";
+import CartFeedback from "../../components/common/CartFeedback";
+
 import { THEME } from "../../constants/theme";
 
 import {
@@ -30,6 +33,7 @@ import {
 } from "../../services";
 
 import { useAuthStore } from "../../store/authStore";
+import { useCartActions } from "../../hooks/useCartActions";
 
 import type {
   Category,
@@ -37,10 +41,16 @@ import type {
 } from "../../types";
 
 export default function HomeScreen() {
-  const user = useAuthStore((state) => state.user);
   const { width } = useWindowDimensions();
 
-  const [categories, setCategories] = useState<Category[]>([]);
+  const user = useAuthStore(
+    (state) => state.user
+  );
+
+  // Home Screen States
+  const [categories, setCategories] =
+    useState<Category[]>([]);
+
   const [featuredProducts, setFeaturedProducts] =
     useState<Product[]>([]);
 
@@ -52,8 +62,20 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  const columns = width >= 1000 ? 4 : width >= 650 ? 3 : 2;
+  // Shopping Cart Integration
+  const { handleAddToCart, isCartBusy } =
+    useCartActions();
 
+  const [cartFeedback, setCartFeedback] = useState<{
+    success: boolean;
+    message: string;
+  } | null>(null);
+
+  // Responsive Product Grid
+  const columns =
+    width >= 1000 ? 4 : width >= 650 ? 3 : 2;
+
+  // Load Home Screen Data
   const loadHomeData = useCallback(async () => {
     setError("");
 
@@ -64,7 +86,9 @@ export default function HomeScreen() {
         latestData,
       ] = await Promise.all([
         categoryService.getCategories(),
+
         productService.getFeaturedProducts(8),
+
         productService.getProducts({
           page: 1,
           limit: 12,
@@ -76,14 +100,17 @@ export default function HomeScreen() {
         !Array.isArray(featuredData) ||
         !Array.isArray(latestData.data)
       ) {
-        throw new Error("Unexpected API response");
+        throw new Error("Unexpected API response.");
       }
 
       setCategories(categoryData);
       setFeaturedProducts(featuredData);
       setLatestProducts(latestData.data);
-    } catch (err) {
-      console.error("Home loading failed:", err);
+    } catch (error) {
+      console.error(
+        "Home Screen loading error:",
+        error
+      );
 
       setError(
         "Unable to load products. Please try again."
@@ -94,64 +121,77 @@ export default function HomeScreen() {
     }
   }, []);
 
+  // Initial Data Loading
   useEffect(() => {
     void loadHomeData();
   }, [loadHomeData]);
 
-  const handleRefresh = async () => {
+  // Pull to Refresh
+  const handleRefresh = () => {
     setRefreshing(true);
-    await loadHomeData();
+    void loadHomeData();
   };
 
-  const handleRetry = async () => {
+  // Retry Loading
+  const handleRetry = () => {
     setIsLoading(true);
-    await loadHomeData();
+    void loadHomeData();
   };
 
+  // Product Details Navigation
   const handleProductPress = (product: Product) => {
     router.push({
       pathname: "/product/[id]" as never,
-      params: { id: product._id },
+      params: {
+        id: product._id,
+      },
     });
   };
 
+  // Category Navigation
   const handleCategoryPress = (category: Category) => {
     router.push({
       pathname: "/categories",
-      params: { categoryId: category._id },
+      params: {
+        categoryId: category._id,
+      },
     });
   };
 
+  // Product Search Navigation
   const handleSearch = () => {
     const query = search.trim();
 
-    if (!query) {
-      return;
-    }
+    if (!query) return;
 
     router.push({
       pathname: "/search" as never,
-      params: { q: query },
+      params: {
+        q: query,
+      },
     });
   };
 
-  const renderProductGrid = (products: Product[]) => {
-    if (products.length === 0) {
-      return (
-        <View style={styles.emptyContainer}>
-          <Ionicons
-            name="cube-outline"
-            size={42}
-            color={THEME.colors.textMuted}
-          />
+  // Add Product to Shopping Cart
+  const addProductToCart = async (
+    product: Product
+  ) => {
+    if (isCartBusy) return;
 
-          <Text style={styles.emptyText}>
-            No products available
-          </Text>
-        </View>
-      );
-    }
+    setCartFeedback(null);
 
+    const result = await handleAddToCart(
+      product,
+      1
+    );
+
+    setCartFeedback(result);
+  };
+
+  // Reusable Product Grid
+  const renderProductGrid = (
+    products: Product[]
+  ) => {
     return (
       <View style={styles.productGrid}>
         {products.map((product) => (
@@ -165,6 +205,13 @@ export default function HomeScreen() {
             <ProductCard
               product={product}
               onPress={handleProductPress}
+              onAddToCart={(selectedProduct) => {
+                if (!isCartBusy) {
+                  void addProductToCart(
+                    selectedProduct
+                  );
+                }
+              }}
             />
           </View>
         ))}
@@ -174,8 +221,20 @@ export default function HomeScreen() {
 
   return (
     <ScreenContainer padded={false}>
+
+      {/* Shopping Cart Feedback */}
+      {cartFeedback ? (
+        <CartFeedback
+          message={cartFeedback.message}
+          success={cartFeedback.success}
+          onClose={() => setCartFeedback(null)}
+          onViewCart={() => router.push("/cart")}
+        />
+      ) : null}
+
       <ScrollView
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl
@@ -187,27 +246,40 @@ export default function HomeScreen() {
         }
       >
         <View style={styles.page}>
+
           {/* Header */}
           <View style={styles.header}>
-            <View>
-              <Text style={styles.logo}>
-                CeylonCart
-              </Text>
+            <View style={styles.headerContent}>
+              <View style={styles.brandRow}>
+                <Ionicons
+                  name="bag-handle"
+                  size={28}
+                  color={THEME.colors.primary}
+                />
+
+                <Text style={styles.logo}>
+                  CeylonCart
+                </Text>
+              </View>
 
               <Text style={styles.greeting}>
-                Welcome back, {user?.name || "Customer"}!
+                Hello, {user?.name || "Customer"}!
+              </Text>
+
+              <Text style={styles.subtitle}>
+                Find everything you need
               </Text>
             </View>
 
             <TouchableOpacity
-              style={styles.headerButton}
+              style={styles.profileButton}
               onPress={() => router.push("/account")}
               accessibilityLabel="My account"
             >
               <Ionicons
-                name="person-circle-outline"
-                size={28}
-                color={THEME.colors.text}
+                name="person-outline"
+                size={24}
+                color={THEME.colors.primary}
               />
             </TouchableOpacity>
           </View>
@@ -224,20 +296,36 @@ export default function HomeScreen() {
               style={styles.searchInput}
               value={search}
               onChangeText={setSearch}
-              placeholder="Search products..."
-              placeholderTextColor={THEME.colors.textMuted}
+              placeholder="Search for products..."
+              placeholderTextColor={
+                THEME.colors.textMuted
+              }
               returnKeyType="search"
               onSubmitEditing={handleSearch}
             />
 
+            {search.length > 0 ? (
+              <TouchableOpacity
+                onPress={() => setSearch("")}
+                accessibilityLabel="Clear search"
+              >
+                <Ionicons
+                  name="close-circle"
+                  size={20}
+                  color={THEME.colors.textMuted}
+                />
+              </TouchableOpacity>
+            ) : null}
+
             <TouchableOpacity
+              style={styles.searchButton}
               onPress={handleSearch}
               accessibilityLabel="Search products"
             >
               <Ionicons
-                name="arrow-forward-circle"
-                size={26}
-                color={THEME.colors.primary}
+                name="arrow-forward"
+                size={20}
+                color="#FFFFFF"
               />
             </TouchableOpacity>
           </View>
@@ -246,23 +334,25 @@ export default function HomeScreen() {
           <View style={styles.banner}>
             <View style={styles.bannerContent}>
               <Text style={styles.bannerLabel}>
-                DISCOVER MORE
+                WELCOME TO CEYLONCART
               </Text>
 
               <Text style={styles.bannerTitle}>
                 Shop Smart.{"\n"}Live Better.
               </Text>
 
-              <Text style={styles.bannerSubtitle}>
-                Discover your everyday favorites
-                at CeylonCart.
+              <Text style={styles.bannerDescription}>
+                Discover amazing products and
+                exciting deals.
               </Text>
 
               <TouchableOpacity
-                style={styles.shopButton}
-                onPress={() => router.push("/categories")}
+                style={styles.bannerButton}
+                onPress={() =>
+                  router.push("/categories")
+                }
               >
-                <Text style={styles.shopButtonText}>
+                <Text style={styles.bannerButtonText}>
                   Shop Now
                 </Text>
 
@@ -274,35 +364,42 @@ export default function HomeScreen() {
               </TouchableOpacity>
             </View>
 
-            <Ionicons
-              name="bag-handle-outline"
-              size={90}
-              color="rgba(255,255,255,0.35)"
-            />
+            <View style={styles.bannerIcon}>
+              <Ionicons
+                name="bag-handle-outline"
+                size={85}
+                color="#FFFFFF"
+              />
+            </View>
           </View>
 
           {/* Loading State */}
           {isLoading ? (
-            <View style={styles.loadingContainer}>
+            <View style={styles.stateContainer}>
               <ActivityIndicator
                 size="large"
                 color={THEME.colors.primary}
               />
 
-              <Text style={styles.loadingText}>
-                Loading products...
+              <Text style={styles.stateText}>
+                Loading your shopping experience...
               </Text>
             </View>
           ) : error ? (
+
             /* Error State */
-            <View style={styles.errorContainer}>
+            <View style={styles.stateContainer}>
               <Ionicons
                 name="cloud-offline-outline"
-                size={46}
+                size={50}
                 color={THEME.colors.error}
               />
 
-              <Text style={styles.errorText}>
+              <Text style={styles.errorTitle}>
+                Something went wrong
+              </Text>
+
+              <Text style={styles.stateText}>
                 {error}
               </Text>
 
@@ -310,14 +407,15 @@ export default function HomeScreen() {
                 style={styles.retryButton}
                 onPress={handleRetry}
               >
-                <Text style={styles.retryText}>
+                <Text style={styles.retryButtonText}>
                   Try Again
                 </Text>
               </TouchableOpacity>
             </View>
           ) : (
             <>
-              {/* Categories */}
+
+              {/* Categories Section */}
               <View style={styles.section}>
                 <View style={styles.sectionHeader}>
                   <Text style={styles.sectionTitle}>
@@ -329,20 +427,22 @@ export default function HomeScreen() {
                       router.push("/categories")
                     }
                   >
-                    <Text style={styles.viewAll}>
-                      View All
+                    <Text style={styles.seeAllText}>
+                      See All
                     </Text>
                   </TouchableOpacity>
                 </View>
 
                 {categories.length === 0 ? (
                   <Text style={styles.emptyText}>
-                    No categories available
+                    No categories available.
                   </Text>
                 ) : (
                   <ScrollView
                     horizontal
-                    showsHorizontalScrollIndicator={false}
+                    showsHorizontalScrollIndicator={
+                      false
+                    }
                     contentContainerStyle={
                       styles.categoryList
                     }
@@ -350,24 +450,34 @@ export default function HomeScreen() {
                     {categories.map((category) => (
                       <TouchableOpacity
                         key={category._id}
-                        style={styles.categoryItem}
+                        style={styles.categoryCard}
+                        activeOpacity={0.8}
                         onPress={() =>
                           handleCategoryPress(category)
                         }
                       >
-                        <View style={styles.categoryIcon}>
+                        <View
+                          style={
+                            styles.categoryIconContainer
+                          }
+                        >
                           {category.image ? (
                             <Image
                               source={{
                                 uri: category.image,
                               }}
-                              style={styles.categoryImage}
+                              style={
+                                styles.categoryImage
+                              }
+                              resizeMode="cover"
                             />
                           ) : (
                             <Ionicons
                               name="grid-outline"
-                              size={28}
-                              color={THEME.colors.primary}
+                              size={30}
+                              color={
+                                THEME.colors.primary
+                              }
                             />
                           )}
                         </View>
@@ -388,12 +498,22 @@ export default function HomeScreen() {
               {featuredProducts.length > 0 ? (
                 <View style={styles.section}>
                   <View style={styles.sectionHeader}>
-                    <Text style={styles.sectionTitle}>
-                      Featured Products
-                    </Text>
+                    <View style={styles.sectionTitleRow}>
+                      <Ionicons
+                        name="flash"
+                        size={22}
+                        color={THEME.colors.primary}
+                      />
+
+                      <Text style={styles.sectionTitle}>
+                        Featured Products
+                      </Text>
+                    </View>
                   </View>
 
-                  {renderProductGrid(featuredProducts)}
+                  {renderProductGrid(
+                    featuredProducts
+                  )}
                 </View>
               ) : null}
 
@@ -403,12 +523,97 @@ export default function HomeScreen() {
                   <Text style={styles.sectionTitle}>
                     Latest Products
                   </Text>
+
+                  <TouchableOpacity
+                    onPress={() =>
+                      router.push({
+                        pathname: "/search" as never,
+                        params: {
+                          q: "",
+                        },
+                      })
+                    }
+                  >
+                    <Text style={styles.seeAllText}>
+                      See All
+                    </Text>
+                  </TouchableOpacity>
                 </View>
 
-                {renderProductGrid(latestProducts)}
+                {latestProducts.length === 0 ? (
+                  <View style={styles.emptyContainer}>
+                    <Ionicons
+                      name="cube-outline"
+                      size={48}
+                      color={THEME.colors.textMuted}
+                    />
+
+                    <Text style={styles.emptyText}>
+                      No products available.
+                    </Text>
+                  </View>
+                ) : (
+                  renderProductGrid(latestProducts)
+                )}
+              </View>
+
+              {/* Shopping Benefits */}
+              <View style={styles.benefitsContainer}>
+                <Text style={styles.sectionTitle}>
+                  Why Shop With Us?
+                </Text>
+
+                <View style={styles.benefitsRow}>
+                  <View style={styles.benefitItem}>
+                    <Ionicons
+                      name="shield-checkmark-outline"
+                      size={28}
+                      color={THEME.colors.primary}
+                    />
+
+                    <Text style={styles.benefitText}>
+                      Secure Shopping
+                    </Text>
+                  </View>
+
+                  <View style={styles.benefitItem}>
+                    <Ionicons
+                      name="car-outline"
+                      size={28}
+                      color={THEME.colors.primary}
+                    />
+
+                    <Text style={styles.benefitText}>
+                      Islandwide Delivery
+                    </Text>
+                  </View>
+
+                  <View style={styles.benefitItem}>
+                    <Ionicons
+                      name="headset-outline"
+                      size={28}
+                      color={THEME.colors.primary}
+                    />
+
+                    <Text style={styles.benefitText}>
+                      Customer Support
+                    </Text>
+                  </View>
+                </View>
               </View>
             </>
           )}
+
+          {/* Footer */}
+          <View style={styles.footer}>
+            <Text style={styles.footerBrand}>
+              CeylonCart
+            </Text>
+
+            <Text style={styles.footerText}>
+              Shop Smart. Live Better.
+            </Text>
+          </View>
         </View>
       </ScrollView>
     </ScreenContainer>
@@ -425,8 +630,7 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 1200,
     alignSelf: "center",
-    paddingHorizontal: 16,
-    paddingTop: 12,
+    padding: 16,
   },
 
   header: {
@@ -436,6 +640,18 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
 
+  headerContent: {
+    flex: 1,
+    minWidth: 0,
+  },
+
+  brandRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 12,
+  },
+
   logo: {
     fontSize: 28,
     fontWeight: "800",
@@ -443,40 +659,54 @@ const styles = StyleSheet.create({
   },
 
   greeting: {
-    fontSize: 13,
-    color: THEME.colors.textSecondary,
-    marginTop: 4,
+    fontSize: 20,
+    fontWeight: "700",
+    color: THEME.colors.text,
   },
 
-  headerButton: {
-    width: 44,
-    height: 44,
-    justifyContent: "center",
+  subtitle: {
+    fontSize: 13,
+    color: THEME.colors.textSecondary,
+    marginTop: 5,
+  },
+
+  profileButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: THEME.colors.primaryLight,
     alignItems: "center",
-    backgroundColor: THEME.colors.surface,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: THEME.colors.border,
+    justifyContent: "center",
   },
 
   searchContainer: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 10,
+    minHeight: 52,
     backgroundColor: THEME.colors.surface,
     borderWidth: 1,
     borderColor: THEME.colors.border,
     borderRadius: 12,
-    paddingHorizontal: 14,
-    minHeight: 50,
-    gap: 10,
+    paddingHorizontal: 12,
     marginBottom: 20,
   },
 
   searchInput: {
     flex: 1,
+    minWidth: 0,
     fontSize: 14,
     color: THEME.colors.text,
     paddingVertical: 12,
+  },
+
+  searchButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: THEME.colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
   },
 
   banner: {
@@ -485,109 +715,126 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.colors.primary,
     borderRadius: 18,
     padding: 22,
+    minHeight: 210,
     overflow: "hidden",
-    marginBottom: 26,
+    marginBottom: 12,
   },
 
   bannerContent: {
     flex: 1,
+    zIndex: 1,
   },
 
   bannerLabel: {
     fontSize: 10,
     fontWeight: "700",
-    letterSpacing: 2,
+    letterSpacing: 1,
     color: "#FFFFFF",
-    marginBottom: 10,
+    opacity: 0.9,
+    marginBottom: 12,
   },
 
   bannerTitle: {
-    fontSize: 28,
+    fontSize: 29,
+    lineHeight: 35,
     fontWeight: "800",
     color: "#FFFFFF",
-    lineHeight: 34,
   },
 
-  bannerSubtitle: {
+  bannerDescription: {
     fontSize: 13,
+    lineHeight: 20,
     color: "#FFFFFF",
-    lineHeight: 19,
+    opacity: 0.9,
     marginTop: 10,
     marginBottom: 16,
   },
 
-  shopButton: {
+  bannerButton: {
+    alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
     gap: 8,
     backgroundColor: "#FFFFFF",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
     borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
   },
 
-  shopButtonText: {
+  bannerButtonText: {
     fontSize: 13,
     fontWeight: "700",
     color: THEME.colors.primary,
   },
 
+  bannerIcon: {
+    position: "absolute",
+    right: 12,
+    bottom: 22,
+    opacity: 0.2,
+  },
+
   section: {
-    marginBottom: 26,
+    marginTop: 26,
   },
 
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 10,
     marginBottom: 16,
   },
 
+  sectionTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+
   sectionTitle: {
-    fontSize: 20,
-    fontWeight: "700",
+    fontSize: 21,
+    fontWeight: "800",
     color: THEME.colors.text,
   },
 
-  viewAll: {
+  seeAllText: {
     fontSize: 13,
-    fontWeight: "600",
+    fontWeight: "700",
     color: THEME.colors.primary,
   },
 
   categoryList: {
-    gap: 16,
+    gap: 14,
     paddingVertical: 4,
   },
 
-  categoryItem: {
-    width: 78,
+  categoryCard: {
+    width: 88,
     alignItems: "center",
   },
 
-  categoryIcon: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+  categoryIconContainer: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
     backgroundColor: THEME.colors.primaryLight,
-    justifyContent: "center",
     alignItems: "center",
+    justifyContent: "center",
     overflow: "hidden",
+    marginBottom: 10,
   },
 
   categoryImage: {
     width: "100%",
     height: "100%",
-    resizeMode: "cover",
   },
 
   categoryName: {
     fontSize: 12,
-    fontWeight: "500",
-    textAlign: "center",
+    fontWeight: "600",
     color: THEME.colors.text,
-    marginTop: 8,
+    textAlign: "center",
   },
 
   productGrid: {
@@ -596,54 +843,98 @@ const styles = StyleSheet.create({
     marginHorizontal: -5,
   },
 
-  loadingContainer: {
+  stateContainer: {
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 50,
-  },
-
-  loadingText: {
-    fontSize: 14,
-    color: THEME.colors.textSecondary,
-    marginTop: 14,
-  },
-
-  emptyContainer: {
-    width: "100%",
-    alignItems: "center",
-    paddingVertical: 30,
-  },
-
-  emptyText: {
-    fontSize: 14,
-    color: THEME.colors.textMuted,
-    marginTop: 10,
-    textAlign: "center",
-  },
-
-  errorContainer: {
-    alignItems: "center",
-    paddingVertical: 36,
+    paddingVertical: 60,
     paddingHorizontal: 20,
+    gap: 14,
   },
 
-  errorText: {
+  stateText: {
     fontSize: 14,
+    lineHeight: 22,
     color: THEME.colors.textSecondary,
     textAlign: "center",
-    marginVertical: 16,
+  },
+
+  errorTitle: {
+    fontSize: 19,
+    fontWeight: "700",
+    color: THEME.colors.text,
   },
 
   retryButton: {
     backgroundColor: THEME.colors.primary,
-    borderRadius: 8,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
+    borderRadius: 10,
+    paddingHorizontal: 28,
+    paddingVertical: 13,
+    marginTop: 6,
   },
 
-  retryText: {
-    color: "#FFFFFF",
-    fontWeight: "600",
+  retryButtonText: {
     fontSize: 14,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+
+  emptyContainer: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 40,
+    gap: 14,
+  },
+
+  emptyText: {
+    fontSize: 14,
+    color: THEME.colors.textSecondary,
+    textAlign: "center",
+  },
+
+  benefitsContainer: {
+    backgroundColor: THEME.colors.surface,
+    borderWidth: 1,
+    borderColor: THEME.colors.border,
+    borderRadius: 14,
+    padding: 18,
+    marginTop: 30,
+  },
+
+  benefitsRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 10,
+    marginTop: 22,
+  },
+
+  benefitItem: {
+    flex: 1,
+    alignItems: "center",
+    gap: 10,
+  },
+
+  benefitText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: THEME.colors.textSecondary,
+    textAlign: "center",
+  },
+
+  footer: {
+    alignItems: "center",
+    paddingVertical: 32,
+    marginTop: 16,
+  },
+
+  footerBrand: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: THEME.colors.primary,
+  },
+
+  footerText: {
+    fontSize: 12,
+    color: THEME.colors.textMuted,
+    marginTop: 6,
   },
 });

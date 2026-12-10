@@ -4,17 +4,16 @@ import { router, useLocalSearchParams } from "expo-router";
 
 import {
   useEffect,
-  useMemo,
   useState,
 } from "react";
 
 import {
   ActivityIndicator,
   Image,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
   useWindowDimensions,
@@ -22,12 +21,16 @@ import {
 
 import { ScreenContainer } from "../../components/common";
 import { ProductCard } from "../../components/product";
+import CartFeedback from "../../components/common/CartFeedback";
+
 import { THEME } from "../../constants/theme";
 
 import {
   categoryService,
   productService,
 } from "../../services";
+
+import { useCartActions } from "../../hooks/useCartActions";
 
 import type {
   Category,
@@ -41,55 +44,88 @@ export default function CategoriesScreen() {
     categoryId?: string;
   }>();
 
+  // Category States
   const [categories, setCategories] =
     useState<Category[]>([]);
 
+  const [selectedCategory, setSelectedCategory] =
+    useState<string>(categoryId || "");
+
+  // Product States
   const [products, setProducts] =
     useState<Product[]>([]);
 
-  const [selectedCategory, setSelectedCategory] =
-    useState<string | null>(categoryId || null);
+  const [isLoadingCategories, setIsLoadingCategories] =
+    useState(true);
 
-  const [search, setSearch] = useState("");
+  const [isLoadingProducts, setIsLoadingProducts] =
+    useState(true);
 
-  const [isLoading, setIsLoading] = useState(true);
-  const [productsLoading, setProductsLoading] =
+  const [categoryError, setCategoryError] =
+    useState("");
+
+  const [productError, setProductError] =
+    useState("");
+
+  const [refreshing, setRefreshing] =
     useState(false);
 
-  const [error, setError] = useState("");
-  const [productError, setProductError] = useState("");
+  const [refreshKey, setRefreshKey] =
+    useState(0);
 
-  const [categoryRetry, setCategoryRetry] = useState(0);
-  const [productRetry, setProductRetry] = useState(0);
+  // Shopping Cart Integration
+  const { handleAddToCart, isCartBusy } =
+    useCartActions();
 
-  const columns = width >= 1000 ? 4 : width >= 650 ? 3 : 2;
+  const [cartFeedback, setCartFeedback] = useState<{
+    success: boolean;
+    message: string;
+  } | null>(null);
 
-  // Load categories
+  // Responsive Product Grid
+  const columns =
+    width >= 1000 ? 4 : width >= 650 ? 3 : 2;
+
+  // Handle Category Navigation from Home
+  useEffect(() => {
+    setSelectedCategory(categoryId || "");
+  }, [categoryId]);
+
+  // Load Categories
   useEffect(() => {
     let active = true;
 
     const loadCategories = async () => {
-      setIsLoading(true);
-      setError("");
+      setIsLoadingCategories(true);
+      setCategoryError("");
 
       try {
         const data =
           await categoryService.getCategories();
 
         if (!Array.isArray(data)) {
-          throw new Error("Unexpected category response");
+          throw new Error(
+            "Unexpected category response."
+          );
         }
 
         if (active) {
           setCategories(data);
         }
-      } catch {
+      } catch (error) {
+        console.error(
+          "Category loading error:",
+          error
+        );
+
         if (active) {
-          setError("Unable to load categories.");
+          setCategoryError(
+            "Unable to load categories."
+          );
         }
       } finally {
         if (active) {
-          setIsLoading(false);
+          setIsLoadingCategories(false);
         }
       }
     };
@@ -99,53 +135,49 @@ export default function CategoriesScreen() {
     return () => {
       active = false;
     };
-  }, [categoryRetry]);
+  }, [refreshKey]);
 
-  // Handle category selected from Home Screen
-  useEffect(() => {
-    if (categoryId) {
-      setSelectedCategory(categoryId);
-    }
-  }, [categoryId]);
-
-  // Load products for selected category
+  // Load Products by Selected Category
   useEffect(() => {
     let active = true;
 
-    if (!selectedCategory) {
-      setProducts([]);
-      setProductsLoading(false);
-      setProductError("");
-      return;
-    }
-
     const loadProducts = async () => {
-      setProductsLoading(true);
+      setIsLoadingProducts(true);
       setProductError("");
       setProducts([]);
 
       try {
         const response =
-          await productService.getProductsByCategory(
-            selectedCategory,
-            1,
-            20
-          );
+          await productService.getProducts({
+            category:
+              selectedCategory || undefined,
+            page: 1,
+            limit: 20,
+          });
 
         if (!Array.isArray(response.data)) {
-          throw new Error("Unexpected product response");
+          throw new Error(
+            "Unexpected product response."
+          );
         }
 
         if (active) {
           setProducts(response.data);
         }
-      } catch {
+      } catch (error) {
+        console.error(
+          "Product loading error:",
+          error
+        );
+
         if (active) {
-          setProductError("Unable to load products.");
+          setProductError(
+            "Unable to load products."
+          );
         }
       } finally {
         if (active) {
-          setProductsLoading(false);
+          setIsLoadingProducts(false);
         }
       }
     };
@@ -155,22 +187,40 @@ export default function CategoriesScreen() {
     return () => {
       active = false;
     };
-  }, [selectedCategory, productRetry]);
+  }, [selectedCategory, refreshKey]);
 
-  const filteredCategories = useMemo(() => {
-    const query = search.trim().toLowerCase();
+  // Complete Refresh
+  useEffect(() => {
+    if (
+      !isLoadingCategories &&
+      !isLoadingProducts
+    ) {
+      setRefreshing(false);
+    }
+  }, [
+    isLoadingCategories,
+    isLoadingProducts,
+  ]);
 
-    return categories.filter((category) =>
-      category.name.toLowerCase().includes(query)
-    );
-  }, [categories, search]);
+  // Pull to Refresh
+  const handleRefresh = () => {
+    setRefreshing(true);
+    setRefreshKey((value) => value + 1);
+  };
 
-  const selectedCategoryName =
-    categories.find(
-      (category) => category._id === selectedCategory
-    )?.name || "Products";
+  // Select Category
+  const handleCategoryPress = (
+    id: string
+  ) => {
+    setSelectedCategory(id);
+    router.setParams({ categoryId: id });
+    setCartFeedback(null);
+  };
 
-  const handleProductPress = (product: Product) => {
+  // Product Details Navigation
+  const handleProductPress = (
+    product: Product
+  ) => {
     router.push({
       pathname: "/product/[id]" as never,
       params: {
@@ -179,260 +229,383 @@ export default function CategoriesScreen() {
     });
   };
 
+  // Add Product to Shopping Cart
+  const addProductToCart = async (
+    product: Product
+  ) => {
+    if (isCartBusy) return;
+
+    setCartFeedback(null);
+
+    const result =
+      await handleAddToCart(product, 1);
+
+    setCartFeedback(result);
+  };
+
+  // Selected Category Name
+  const selectedCategoryName =
+    categories.find(
+      (category) =>
+        category._id === selectedCategory
+    )?.name || "All Products";
+
   return (
     <ScreenContainer padded={false}>
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        <View style={styles.page}>
-          {/* Header */}
+
+      {/* Header */}
+      <View style={styles.header}>
+        <View style={styles.headerContent}>
           <Text style={styles.title}>
             Categories
           </Text>
 
           <Text style={styles.subtitle}>
-            Explore our product categories
+            Explore products by category
+          </Text>
+        </View>
+
+        <TouchableOpacity
+          style={styles.headerButton}
+          onPress={() => router.push("/search")}
+          accessibilityLabel="Search products"
+        >
+          <Ionicons
+            name="search-outline"
+            size={24}
+            color={THEME.colors.primary}
+          />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.headerButton}
+          onPress={() => router.push("/cart")}
+          accessibilityLabel="Shopping cart"
+        >
+          <Ionicons
+            name="cart-outline"
+            size={24}
+            color={THEME.colors.primary}
+          />
+        </TouchableOpacity>
+      </View>
+
+      {/* Cart Feedback */}
+      {cartFeedback ? (
+        <CartFeedback
+          message={cartFeedback.message}
+          success={cartFeedback.success}
+          onClose={() => setCartFeedback(null)}
+          onViewCart={() => router.push("/cart")}
+        />
+      ) : null}
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={
+          styles.scrollContent
+        }
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={THEME.colors.primary}
+            colors={[THEME.colors.primary]}
+          />
+        }
+      >
+        <View style={styles.page}>
+
+          {/* Categories Section */}
+          <Text style={styles.sectionTitle}>
+            Shop by Category
           </Text>
 
-          {/* Category Search */}
-          <View style={styles.searchContainer}>
-            <Ionicons
-              name="search-outline"
-              size={22}
-              color={THEME.colors.textMuted}
-            />
-
-            <TextInput
-              style={styles.searchInput}
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Search categories..."
-              placeholderTextColor={THEME.colors.textMuted}
-            />
-
-            {search.length > 0 ? (
-              <TouchableOpacity
-                onPress={() => setSearch("")}
-                accessibilityLabel="Clear search"
-              >
-                <Ionicons
-                  name="close-circle"
-                  size={22}
-                  color={THEME.colors.textMuted}
-                />
-              </TouchableOpacity>
-            ) : null}
-          </View>
-
-          {/* Category Loading */}
-          {isLoading ? (
-            <View style={styles.stateContainer}>
+          {isLoadingCategories ? (
+            <View style={styles.loadingContainer}>
               <ActivityIndicator
-                size="large"
+                size="small"
                 color={THEME.colors.primary}
               />
 
-              <Text style={styles.stateText}>
+              <Text style={styles.secondaryText}>
                 Loading categories...
               </Text>
             </View>
-          ) : error ? (
-            <View style={styles.stateContainer}>
+          ) : categoryError ? (
+            <View style={styles.errorContainer}>
               <Ionicons
-                name="cloud-offline-outline"
-                size={42}
+                name="alert-circle-outline"
+                size={24}
                 color={THEME.colors.error}
               />
 
-              <Text style={styles.stateText}>
-                {error}
+              <Text style={styles.errorText}>
+                {categoryError}
               </Text>
 
               <TouchableOpacity
-                style={styles.retryButton}
-                onPress={() =>
-                  setCategoryRetry((value) => value + 1)
-                }
+                onPress={handleRefresh}
               >
-                <Text style={styles.retryText}>
-                  Try Again
+                <Text style={styles.linkText}>
+                  Retry
                 </Text>
               </TouchableOpacity>
             </View>
-          ) : filteredCategories.length === 0 ? (
-            <View style={styles.stateContainer}>
-              <Ionicons
-                name="grid-outline"
-                size={42}
-                color={THEME.colors.textMuted}
-              />
-
-              <Text style={styles.stateText}>
-                No categories found
-              </Text>
-            </View>
           ) : (
-            /* Category Grid */
-            <View style={styles.categoryGrid}>
-              {filteredCategories.map((category) => {
-                const isSelected =
-                  selectedCategory === category._id;
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={
+                false
+              }
+              contentContainerStyle={
+                styles.categoryList
+              }
+            >
+
+              {/* All Categories */}
+              <TouchableOpacity
+                style={styles.categoryCard}
+                onPress={() =>
+                  handleCategoryPress("")
+                }
+              >
+                <View
+                  style={[
+                    styles.categoryIcon,
+                    selectedCategory === "" &&
+                      styles.selectedCategoryIcon,
+                  ]}
+                >
+                  <Ionicons
+                    name="apps-outline"
+                    size={30}
+                    color={
+                      selectedCategory === ""
+                        ? "#FFFFFF"
+                        : THEME.colors.primary
+                    }
+                  />
+                </View>
+
+                <Text
+                  style={[
+                    styles.categoryName,
+                    selectedCategory === "" &&
+                      styles.selectedCategoryName,
+                  ]}
+                >
+                  All
+                </Text>
+              </TouchableOpacity>
+
+              {/* Dynamic Categories */}
+              {categories.map((category) => {
+                const selected =
+                  selectedCategory ===
+                  category._id;
 
                 return (
-                  <View
+                  <TouchableOpacity
                     key={category._id}
-                    style={styles.categoryWrapper}
+                    style={styles.categoryCard}
+                    onPress={() =>
+                      handleCategoryPress(
+                        category._id
+                      )
+                    }
+                    activeOpacity={0.8}
                   >
-                    <TouchableOpacity
-                      activeOpacity={0.8}
-                      onPress={() =>
-                        setSelectedCategory(category._id)
-                      }
+                    <View
                       style={[
-                        styles.categoryCard,
-                        isSelected &&
-                          styles.selectedCategoryCard,
+                        styles.categoryIcon,
+                        selected &&
+                          styles.selectedCategoryIcon,
                       ]}
-                      accessibilityRole="button"
-                      accessibilityState={{
-                        selected: isSelected,
-                      }}
                     >
-                      <View style={styles.iconContainer}>
-                        {category.image ? (
-                          <Image
-                            source={{
-                              uri: category.image,
-                            }}
-                            style={styles.categoryImage}
-                          />
-                        ) : (
-                          <Ionicons
-                            name="grid-outline"
-                            size={30}
-                            color={THEME.colors.primary}
-                          />
-                        )}
-                      </View>
+                      {category.image ? (
+                        <Image
+                          source={{
+                            uri: category.image,
+                          }}
+                          style={
+                            styles.categoryImage
+                          }
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <Ionicons
+                          name="grid-outline"
+                          size={30}
+                          color={
+                            selected
+                              ? "#FFFFFF"
+                              : THEME.colors.primary
+                          }
+                        />
+                      )}
+                    </View>
 
-                      <Text
-                        style={[
-                          styles.categoryName,
-                          isSelected &&
-                            styles.selectedCategoryName,
-                        ]}
-                        numberOfLines={2}
-                      >
-                        {category.name}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
+                    <Text
+                      style={[
+                        styles.categoryName,
+                        selected &&
+                          styles.selectedCategoryName,
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {category.name}
+                    </Text>
+                  </TouchableOpacity>
                 );
               })}
-            </View>
+            </ScrollView>
           )}
 
-          {/* Selected Category Products */}
-          {selectedCategory ? (
-            <View style={styles.productsSection}>
-              <View style={styles.sectionHeader}>
+          {/* Products Section */}
+          <View style={styles.productsSection}>
+
+            <View style={styles.sectionHeader}>
+              <View style={{ flex: 1 }}>
                 <Text style={styles.sectionTitle}>
                   {selectedCategoryName}
                 </Text>
 
+                {!isLoadingProducts &&
+                !productError ? (
+                  <Text style={styles.secondaryText}>
+                    {products.length} products displayed
+                  </Text>
+                ) : null}
+              </View>
+
+              <TouchableOpacity
+                style={styles.filterButton}
+                onPress={() =>
+                  router.push({
+                    pathname: "/search",
+                    params: {
+                      categoryId:
+                        selectedCategory,
+                    },
+                  })
+                }
+              >
+                <Ionicons
+                  name="options-outline"
+                  size={20}
+                  color={THEME.colors.primary}
+                />
+
+                <Text style={styles.linkText}>
+                  Filters
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Product Loading State */}
+            {isLoadingProducts ? (
+              <View style={styles.stateContainer}>
+                <ActivityIndicator
+                  size="large"
+                  color={THEME.colors.primary}
+                />
+
+                <Text style={styles.stateText}>
+                  Loading products...
+                </Text>
+              </View>
+            ) : productError ? (
+
+              /* Product Error State */
+              <View style={styles.stateContainer}>
+                <Ionicons
+                  name="cloud-offline-outline"
+                  size={56}
+                  color={THEME.colors.error}
+                />
+
+                <Text style={styles.emptyTitle}>
+                  Something went wrong
+                </Text>
+
+                <Text style={styles.stateText}>
+                  {productError}
+                </Text>
+
                 <TouchableOpacity
-                  onPress={() => {
-                    setSelectedCategory(null);
-                    router.setParams({
-                      categoryId: "",
-                    });
-                  }}
+                  style={styles.primaryButton}
+                  onPress={handleRefresh}
                 >
-                  <Text style={styles.clearText}>
-                    Clear
+                  <Text
+                    style={styles.primaryButtonText}
+                  >
+                    Try Again
                   </Text>
                 </TouchableOpacity>
               </View>
+            ) : products.length === 0 ? (
 
-              {productsLoading ? (
-                <View style={styles.stateContainer}>
-                  <ActivityIndicator
-                    size="large"
-                    color={THEME.colors.primary}
-                  />
-
-                  <Text style={styles.stateText}>
-                    Loading products...
-                  </Text>
-                </View>
-              ) : productError ? (
-                <View style={styles.stateContainer}>
-                  <Text style={styles.stateText}>
-                    {productError}
-                  </Text>
-
-                  <TouchableOpacity
-                    style={styles.retryButton}
-                    onPress={() =>
-                      setProductRetry((value) => value + 1)
-                    }
-                  >
-                    <Text style={styles.retryText}>
-                      Try Again
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              ) : products.length === 0 ? (
-                <View style={styles.stateContainer}>
+              /* Empty Products State */
+              <View style={styles.stateContainer}>
+                <View style={styles.emptyIcon}>
                   <Ionicons
                     name="cube-outline"
-                    size={42}
-                    color={THEME.colors.textMuted}
+                    size={56}
+                    color={THEME.colors.primary}
                   />
-
-                  <Text style={styles.stateText}>
-                    No products in this category
-                  </Text>
                 </View>
-              ) : (
-                <>
-                  <Text style={styles.productCount}>
-                    Showing {products.length} products
+
+                <Text style={styles.emptyTitle}>
+                  No products found
+                </Text>
+
+                <Text style={styles.stateText}>
+                  There are no products available
+                  in this category right now.
+                </Text>
+
+                <TouchableOpacity
+                  style={styles.primaryButton}
+                  onPress={() =>
+                    handleCategoryPress("")
+                  }
+                >
+                  <Text
+                    style={styles.primaryButtonText}
+                  >
+                    Browse All Products
                   </Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
 
-                  <View style={styles.productGrid}>
-                    {products.map((product) => (
-                      <View
-                        key={product._id}
-                        style={{
-                          width: `${100 / columns}%`,
-                          padding: 5,
-                        }}
-                      >
-                        <ProductCard
-                          product={product}
-                          onPress={handleProductPress}
-                        />
-                      </View>
-                    ))}
+              /* Responsive Product Grid */
+              <View style={styles.productGrid}>
+                {products.map((product) => (
+                  <View
+                    key={product._id}
+                    style={{
+                      width: `${100 / columns}%`,
+                      padding: 5,
+                    }}
+                  >
+                    <ProductCard
+                      product={product}
+                      onPress={handleProductPress}
+                      onAddToCart={() => {
+                        if (!isCartBusy) {
+                          void addProductToCart(
+                            product
+                          );
+                        }
+                      }}
+                    />
                   </View>
-                </>
-              )}
-            </View>
-          ) : (
-            <View style={styles.stateContainer}>
-              <Ionicons
-                name="bag-handle-outline"
-                size={42}
-                color={THEME.colors.textMuted}
-              />
-
-              <Text style={styles.stateText}>
-                Select a category to explore products
-              </Text>
-            </View>
-          )}
+                ))}
+              </View>
+            )}
+          </View>
         </View>
       </ScrollView>
     </ScreenContainer>
@@ -440,6 +613,43 @@ export default function CategoriesScreen() {
 }
 
 const styles = StyleSheet.create({
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    backgroundColor: THEME.colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.colors.border,
+  },
+
+  headerContent: {
+    flex: 1,
+    minWidth: 0,
+  },
+
+  title: {
+    fontSize: 26,
+    fontWeight: "800",
+    color: THEME.colors.text,
+  },
+
+  subtitle: {
+    fontSize: 13,
+    color: THEME.colors.textSecondary,
+    marginTop: 5,
+  },
+
+  headerButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: THEME.colors.primaryLight,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
   scrollContent: {
     flexGrow: 1,
     paddingBottom: 24,
@@ -452,120 +662,94 @@ const styles = StyleSheet.create({
     padding: 16,
   },
 
-  title: {
-    fontSize: 28,
+  sectionTitle: {
+    fontSize: 21,
     fontWeight: "800",
     color: THEME.colors.text,
   },
 
-  subtitle: {
-    fontSize: 14,
-    color: THEME.colors.textSecondary,
-    marginTop: 6,
-    marginBottom: 20,
-  },
-
-  searchContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: THEME.colors.surface,
-    borderWidth: 1,
-    borderColor: THEME.colors.border,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    minHeight: 50,
-    gap: 10,
-    marginBottom: 20,
-  },
-
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    color: THEME.colors.text,
-    paddingVertical: 12,
-  },
-
-  categoryGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    marginHorizontal: -5,
-  },
-
-  categoryWrapper: {
-    width: "33.333%",
-    padding: 5,
+  categoryList: {
+    gap: 16,
+    paddingVertical: 20,
   },
 
   categoryCard: {
-    backgroundColor: THEME.colors.surface,
-    borderWidth: 1,
-    borderColor: THEME.colors.border,
-    borderRadius: 14,
-    padding: 12,
+    width: 85,
     alignItems: "center",
-    minHeight: 125,
   },
 
-  selectedCategoryCard: {
-    borderColor: THEME.colors.primary,
+  categoryIcon: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
     backgroundColor: THEME.colors.primaryLight,
-  },
-
-  iconContainer: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: THEME.colors.background,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
+    borderWidth: 2,
+    borderColor: "transparent",
     marginBottom: 10,
+  },
+
+  selectedCategoryIcon: {
+    backgroundColor: THEME.colors.primary,
+    borderColor: THEME.colors.primary,
   },
 
   categoryImage: {
     width: "100%",
     height: "100%",
-    resizeMode: "cover",
   },
 
   categoryName: {
     fontSize: 12,
     fontWeight: "600",
-    color: THEME.colors.text,
+    color: THEME.colors.textSecondary,
     textAlign: "center",
   },
 
   selectedCategoryName: {
     color: THEME.colors.primary,
+    fontWeight: "800",
   },
 
   productsSection: {
-    marginTop: 28,
+    marginTop: 12,
+    paddingTop: 20,
+    borderTopWidth: 1,
+    borderTopColor: THEME.colors.border,
   },
 
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 12,
+    gap: 12,
+    marginBottom: 18,
   },
 
-  sectionTitle: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: THEME.colors.text,
-  },
-
-  clearText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: THEME.colors.primary,
-  },
-
-  productCount: {
+  secondaryText: {
     fontSize: 13,
     color: THEME.colors.textSecondary,
-    marginBottom: 12,
+    marginTop: 5,
+  },
+
+  filterButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: THEME.colors.border,
+    backgroundColor: THEME.colors.surface,
+  },
+
+  linkText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: THEME.colors.primary,
   },
 
   productGrid: {
@@ -574,31 +758,73 @@ const styles = StyleSheet.create({
     marginHorizontal: -5,
   },
 
+  loadingContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    paddingVertical: 30,
+  },
+
   stateContainer: {
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 36,
-    paddingHorizontal: 16,
+    gap: 16,
+    paddingVertical: 65,
+    paddingHorizontal: 20,
   },
 
   stateText: {
     fontSize: 14,
+    lineHeight: 22,
     color: THEME.colors.textSecondary,
     textAlign: "center",
-    marginTop: 12,
   },
 
-  retryButton: {
+  emptyIcon: {
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    backgroundColor: THEME.colors.primaryLight,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  emptyTitle: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: THEME.colors.text,
+    textAlign: "center",
+  },
+
+  primaryButton: {
     backgroundColor: THEME.colors.primary,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 24,
-    paddingVertical: 12,
-    marginTop: 16,
+    paddingVertical: 13,
+    marginTop: 8,
   },
 
-  retryText: {
-    color: "#FFFFFF",
+  primaryButtonText: {
     fontSize: 14,
-    fontWeight: "600",
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+
+  errorContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderWidth: 1,
+    borderColor: THEME.colors.error,
+    borderRadius: 10,
+    padding: 14,
+    marginVertical: 16,
+  },
+
+  errorText: {
+    flex: 1,
+    fontSize: 13,
+    color: THEME.colors.error,
   },
 });
