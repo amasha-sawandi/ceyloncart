@@ -9,17 +9,27 @@ import {
 
 import { LoaderCircle } from 'lucide-react'
 
+// Authentication
 import LoginPage from './pages/auth/LoginPage'
+
+// Dashboard
 import DashboardPage from './pages/dashboard/DashboardPage'
 import PlaceholderPage from './pages/dashboard/PlaceholderPage'
 
+// Product Management
 import ProductsPage from './pages/products/ProductsPage'
 import AddProductPage from './pages/products/AddProductPage'
 import EditProductPage from './pages/products/EditProductPage'
 
+// Order Management
+import OrdersPage from './pages/orders/OrdersPage'
+import OrderDetailsPage from './pages/orders/OrderDetailsPage'
+
+// Layout and Protected Routes
 import ProtectedRoute from './routes/ProtectedRoute'
 import DashboardLayout from './components/layout/DashboardLayout'
 
+// Authentication Store
 import { useAuthStore } from './store/authStore'
 
 function App() {
@@ -38,6 +48,7 @@ function App() {
   if (!isInitialized) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50">
+
         <LoaderCircle
           size={36}
           className="animate-spin text-slate-700"
@@ -46,6 +57,7 @@ function App() {
         <p className="text-sm text-slate-500">
           Loading Seller Center...
         </p>
+
       </div>
     )
   }
@@ -53,22 +65,37 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
+
+        {/* Default Route */}
+
         <Route
           path="/"
-          element={<Navigate to="/dashboard" replace />}
+          element={
+            <Navigate to="/dashboard" replace />
+          }
         />
+
+        {/* Authentication */}
 
         <Route
           path="/login"
           element={<LoginPage />}
         />
 
+        {/* Protected Seller Routes */}
+
         <Route element={<ProtectedRoute />}>
+
           <Route element={<DashboardLayout />}>
+
+            {/* Dashboard */}
+
             <Route
               path="/dashboard"
               element={<DashboardPage />}
             />
+
+            {/* Product Management */}
 
             <Route
               path="/products"
@@ -85,15 +112,19 @@ function App() {
               element={<EditProductPage />}
             />
 
+            {/* Order Management */}
+
             <Route
               path="/orders"
-              element={
-                <PlaceholderPage
-                  title="Order Management"
-                  description="Manage and process customer orders."
-                />
-              }
+              element={<OrdersPage />}
             />
+
+            <Route
+              path="/orders/:id"
+              element={<OrderDetailsPage />}
+            />
+
+            {/* Payment Management */}
 
             <Route
               path="/payments"
@@ -105,6 +136,8 @@ function App() {
               }
             />
 
+            {/* Customer Reviews */}
+
             <Route
               path="/reviews"
               element={
@@ -115,6 +148,8 @@ function App() {
               }
             />
 
+            {/* Seller Settings */}
+
             <Route
               path="/settings"
               element={
@@ -124,13 +159,20 @@ function App() {
                 />
               }
             />
+
           </Route>
+
         </Route>
+
+        {/* Fallback Route */}
 
         <Route
           path="*"
-          element={<Navigate to="/dashboard" replace />}
+          element={
+            <Navigate to="/dashboard" replace />
+          }
         />
+
       </Routes>
     </BrowserRouter>
   )
