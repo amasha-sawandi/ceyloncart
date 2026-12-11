@@ -9,27 +9,23 @@ import {
 
 import { LoaderCircle } from 'lucide-react'
 
-// Authentication
 import LoginPage from './pages/auth/LoginPage'
-
-// Dashboard
 import DashboardPage from './pages/dashboard/DashboardPage'
 import PlaceholderPage from './pages/dashboard/PlaceholderPage'
 
-// Product Management
 import ProductsPage from './pages/products/ProductsPage'
 import AddProductPage from './pages/products/AddProductPage'
 import EditProductPage from './pages/products/EditProductPage'
 
-// Order Management
 import OrdersPage from './pages/orders/OrdersPage'
 import OrderDetailsPage from './pages/orders/OrderDetailsPage'
 
-// Layout and Protected Routes
+import PaymentsPage from './pages/payments/PaymentsPage'
+import PaymentDetailsPage from './pages/payments/PaymentDetailsPage'
+
 import ProtectedRoute from './routes/ProtectedRoute'
 import DashboardLayout from './components/layout/DashboardLayout'
 
-// Authentication Store
 import { useAuthStore } from './store/authStore'
 
 function App() {
@@ -47,17 +43,17 @@ function App() {
 
   if (!isInitialized) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="flex flex-col items-center gap-3">
+          <LoaderCircle
+            size={36}
+            className="animate-spin text-slate-700"
+          />
 
-        <LoaderCircle
-          size={36}
-          className="animate-spin text-slate-700"
-        />
-
-        <p className="text-sm text-slate-500">
-          Loading Seller Center...
-        </p>
-
+          <p className="text-sm text-slate-500">
+            Loading CeylonCart Seller Center...
+          </p>
+        </div>
       </div>
     )
   }
@@ -65,9 +61,6 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
-
-        {/* Default Route */}
-
         <Route
           path="/"
           element={
@@ -75,17 +68,12 @@ function App() {
           }
         />
 
-        {/* Authentication */}
-
         <Route
           path="/login"
           element={<LoginPage />}
         />
 
-        {/* Protected Seller Routes */}
-
         <Route element={<ProtectedRoute />}>
-
           <Route element={<DashboardLayout />}>
 
             {/* Dashboard */}
@@ -128,12 +116,12 @@ function App() {
 
             <Route
               path="/payments"
-              element={
-                <PlaceholderPage
-                  title="Payments"
-                  description="Manage your payments and transactions."
-                />
-              }
+              element={<PaymentsPage />}
+            />
+
+            <Route
+              path="/payments/:id"
+              element={<PaymentDetailsPage />}
             />
 
             {/* Customer Reviews */}
@@ -161,10 +149,7 @@ function App() {
             />
 
           </Route>
-
         </Route>
-
-        {/* Fallback Route */}
 
         <Route
           path="*"
@@ -172,7 +157,6 @@ function App() {
             <Navigate to="/dashboard" replace />
           }
         />
-
       </Routes>
     </BrowserRouter>
   )
