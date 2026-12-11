@@ -2,7 +2,6 @@ const express = require("express");
 
 const router = express.Router();
 
-
 const {
   protect
 } = require("../middleware/authMiddleware");
@@ -10,6 +9,7 @@ const {
 const {
   authorize
 } = require("../middleware/roleMiddleware");
+
 const {
   createReview,
   getMyReviews,
@@ -25,19 +25,20 @@ const {
   getAdminReviewStats
 } = require("../controllers/reviewController");
 
+const {
+  getSellerReviews,
+  getSellerReviewStats,
+  getSellerReviewById
+} = require("../controllers/sellerReviewController");
+
 // ==========================================
 // PUBLIC REVIEW ROUTES
-// No authentication required
 // ==========================================
-
-// Get product rating summary
 
 router.get(
   "/product/:productId/summary",
   getProductRatingSummary
 );
-
-// Get public product reviews
 
 router.get(
   "/product/:productId",
@@ -54,23 +55,17 @@ router.use(protect);
 // CUSTOMER REVIEW ROUTES
 // ==========================================
 
-// Create product review
-
 router.post(
   "/",
   authorize("customer"),
   createReview
 );
 
-// Get customer reviews
-
 router.get(
   "/my-reviews",
   authorize("customer"),
   getMyReviews
 );
-
-// Get customer review by ID
 
 router.get(
   "/my-reviews/:id",
@@ -79,10 +74,30 @@ router.get(
 );
 
 // ==========================================
-// ADMIN REVIEW ROUTES
+// SELLER REVIEW ROUTES
 // ==========================================
 
-// Get all reviews
+router.get(
+  "/seller/all",
+  authorize("seller"),
+  getSellerReviews
+);
+
+router.get(
+  "/seller/stats",
+  authorize("seller"),
+  getSellerReviewStats
+);
+
+router.get(
+  "/seller/:id",
+  authorize("seller"),
+  getSellerReviewById
+);
+
+// ==========================================
+// ADMIN REVIEW ROUTES
+// ==========================================
 
 router.get(
   "/admin/all",
@@ -90,15 +105,11 @@ router.get(
   getAdminReviews
 );
 
-// Get review statistics
-
 router.get(
   "/admin/stats",
   authorize("admin"),
   getAdminReviewStats
 );
-
-// Get review details
 
 router.get(
   "/admin/:id",
@@ -106,15 +117,11 @@ router.get(
   getAdminReviewById
 );
 
-// Approve or reject review
-
 router.patch(
   "/admin/:id/moderate",
   authorize("admin"),
   moderateReview
 );
-
-// Remove review
 
 router.delete(
   "/admin/:id",
@@ -123,10 +130,8 @@ router.delete(
 );
 
 // ==========================================
-// CUSTOMER UPDATE & DELETE ROUTES
+// CUSTOMER UPDATE & DELETE
 // ==========================================
-
-// Update customer review
 
 router.put(
   "/:id",
@@ -134,16 +139,10 @@ router.put(
   updateReview
 );
 
-// Delete customer review
-
 router.delete(
   "/:id",
   authorize("customer"),
   deleteReview
 );
-
-// ==========================================
-// EXPORT ROUTER
-// ==========================================
 
 module.exports = router;
