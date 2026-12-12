@@ -23,19 +23,19 @@ router.post("/login", loginUser);
 // Protected profile route
 router.get("/me", protect, getMe);
 
-// Update customer profile
+// Update customer and seller profile
 router.put(
     "/profile",
     protect,
-    authorize("customer"),
+    authorize("customer", "seller"),
     updateProfile
 );
 
-// Change customer password
+// Change customer and seller password
 router.put(
     "/change-password",
     protect,
-    authorize("customer"),
+    authorize("customer", "seller"),
     changePassword
 );
 

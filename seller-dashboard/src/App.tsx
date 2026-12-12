@@ -10,29 +10,23 @@ import {
 import { LoaderCircle } from 'lucide-react'
 
 import LoginPage from './pages/auth/LoginPage'
-
 import DashboardPage from './pages/dashboard/DashboardPage'
 
-import PlaceholderPage from './pages/dashboard/PlaceholderPage'
-
 import ProductsPage from './pages/products/ProductsPage'
-
 import AddProductPage from './pages/products/AddProductPage'
-
 import EditProductPage from './pages/products/EditProductPage'
 
 import OrdersPage from './pages/orders/OrdersPage'
-
 import OrderDetailsPage from './pages/orders/OrderDetailsPage'
 
 import PaymentsPage from './pages/payments/PaymentsPage'
-
 import PaymentDetailsPage from './pages/payments/PaymentDetailsPage'
 
 import ReviewsPage from './pages/reviews/ReviewsPage'
 
-import ProtectedRoute from './routes/ProtectedRoute'
+import SettingsPage from './pages/settings/SettingsPage'
 
+import ProtectedRoute from './routes/ProtectedRoute'
 import DashboardLayout from './components/layout/DashboardLayout'
 
 import { useAuthStore } from './store/authStore'
@@ -132,12 +126,7 @@ function App() {
 
             <Route
               path="/settings"
-              element={
-                <PlaceholderPage
-                  title="Settings"
-                  description="Manage your seller account and preferences."
-                />
-              }
+              element={<SettingsPage />}
             />
 
           </Route>
