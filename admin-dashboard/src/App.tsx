@@ -12,8 +12,10 @@ import { LoaderCircle } from 'lucide-react'
 import LoginPage from './pages/auth/LoginPage'
 import DashboardPage from './pages/dashboard/DashboardPage'
 import PlaceholderPage from './pages/dashboard/PlaceholderPage'
+
 import UsersPage from './pages/users/UsersPage'
 import ProductsPage from './pages/products/ProductsPage'
+import CategoriesPage from './pages/categories/CategoriesPage'
 
 import ProtectedRoute from './routes/ProtectedRoute'
 import DashboardLayout from './components/layout/DashboardLayout'
@@ -37,6 +39,7 @@ export default function App() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
+
           <LoaderCircle
             size={36}
             className="animate-spin text-slate-700"
@@ -45,6 +48,7 @@ export default function App() {
           <p className="text-sm text-slate-500">
             Loading CeylonCart Admin...
           </p>
+
         </div>
       </div>
     )
@@ -85,12 +89,7 @@ export default function App() {
 
             <Route
               path="/categories"
-              element={
-                <PlaceholderPage
-                  title="Category Management"
-                  description="Create and organize marketplace categories."
-                />
-              }
+              element={<CategoriesPage />}
             />
 
             <Route
