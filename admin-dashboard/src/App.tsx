@@ -17,6 +17,9 @@ import UsersPage from './pages/users/UsersPage'
 import ProductsPage from './pages/products/ProductsPage'
 import CategoriesPage from './pages/categories/CategoriesPage'
 
+import OrdersPage from './pages/orders/OrdersPage'
+import OrderDetailsPage from './pages/orders/OrderDetailsPage'
+
 import ProtectedRoute from './routes/ProtectedRoute'
 import DashboardLayout from './components/layout/DashboardLayout'
 
@@ -94,12 +97,12 @@ export default function App() {
 
             <Route
               path="/orders"
-              element={
-                <PlaceholderPage
-                  title="Order Management"
-                  description="Monitor and manage marketplace orders."
-                />
-              }
+              element={<OrdersPage />}
+            />
+
+            <Route
+              path="/orders/:id"
+              element={<OrderDetailsPage />}
             />
 
             <Route
