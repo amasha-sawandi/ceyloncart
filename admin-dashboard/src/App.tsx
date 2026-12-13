@@ -20,6 +20,9 @@ import CategoriesPage from './pages/categories/CategoriesPage'
 import OrdersPage from './pages/orders/OrdersPage'
 import OrderDetailsPage from './pages/orders/OrderDetailsPage'
 
+import PaymentsPage from './pages/payments/PaymentsPage'
+import PaymentDetailsPage from './pages/payments/PaymentDetailsPage'
+
 import ProtectedRoute from './routes/ProtectedRoute'
 import DashboardLayout from './components/layout/DashboardLayout'
 
@@ -41,6 +44,7 @@ export default function App() {
   if (!isInitialized) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
+
         <div className="flex flex-col items-center gap-3">
 
           <LoaderCircle
@@ -53,6 +57,7 @@ export default function App() {
           </p>
 
         </div>
+
       </div>
     )
   }
@@ -107,12 +112,12 @@ export default function App() {
 
             <Route
               path="/payments"
-              element={
-                <PlaceholderPage
-                  title="Payment Management"
-                  description="Verify COD payments and manage refunds."
-                />
-              }
+              element={<PaymentsPage />}
+            />
+
+            <Route
+              path="/payments/:id"
+              element={<PaymentDetailsPage />}
             />
 
             <Route
