@@ -13,6 +13,7 @@ import LoginPage from './pages/auth/LoginPage'
 import DashboardPage from './pages/dashboard/DashboardPage'
 import PlaceholderPage from './pages/dashboard/PlaceholderPage'
 import UsersPage from './pages/users/UsersPage'
+import ProductsPage from './pages/products/ProductsPage'
 
 import ProtectedRoute from './routes/ProtectedRoute'
 import DashboardLayout from './components/layout/DashboardLayout'
@@ -79,12 +80,7 @@ export default function App() {
 
             <Route
               path="/products"
-              element={
-                <PlaceholderPage
-                  title="Product Management"
-                  description="Review, approve and reject marketplace products."
-                />
-              }
+              element={<ProductsPage />}
             />
 
             <Route
