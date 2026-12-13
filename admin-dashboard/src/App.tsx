@@ -12,6 +12,7 @@ import { LoaderCircle } from 'lucide-react'
 import LoginPage from './pages/auth/LoginPage'
 import DashboardPage from './pages/dashboard/DashboardPage'
 import PlaceholderPage from './pages/dashboard/PlaceholderPage'
+import UsersPage from './pages/users/UsersPage'
 
 import ProtectedRoute from './routes/ProtectedRoute'
 import DashboardLayout from './components/layout/DashboardLayout'
@@ -34,9 +35,7 @@ export default function App() {
   if (!isInitialized) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
-
         <div className="flex flex-col items-center gap-3">
-
           <LoaderCircle
             size={36}
             className="animate-spin text-slate-700"
@@ -45,23 +44,18 @@ export default function App() {
           <p className="text-sm text-slate-500">
             Loading CeylonCart Admin...
           </p>
-
         </div>
-
       </div>
     )
   }
 
   return (
     <BrowserRouter>
-
       <Routes>
 
         <Route
           path="/"
-          element={
-            <Navigate to="/dashboard" replace />
-          }
+          element={<Navigate to="/dashboard" replace />}
         />
 
         <Route
@@ -80,12 +74,7 @@ export default function App() {
 
             <Route
               path="/users"
-              element={
-                <PlaceholderPage
-                  title="User Management"
-                  description="Manage marketplace customer and seller accounts."
-                />
-              }
+              element={<UsersPage />}
             />
 
             <Route
@@ -154,13 +143,10 @@ export default function App() {
 
         <Route
           path="*"
-          element={
-            <Navigate to="/dashboard" replace />
-          }
+          element={<Navigate to="/dashboard" replace />}
         />
 
       </Routes>
-
     </BrowserRouter>
   )
 }

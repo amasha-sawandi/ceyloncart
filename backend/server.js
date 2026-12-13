@@ -6,6 +6,7 @@ const Review = require("./models/Review");
 const mongoose = require("mongoose");
 
 const connectDB = require("./config/db");
+
 const authRoutes = require("./routes/authRoutes");
 const categoryRoutes = require("./routes/categoryRoutes");
 const productRoutes = require("./routes/productRoutes");
@@ -16,6 +17,7 @@ const orderRoutes = require("./routes/orderRoutes");
 const paymentRoutes = require("./routes/paymentRoutes");
 const refundRoutes = require("./routes/refundRoutes");
 const reviewRoutes = require("./routes/reviewRoutes");
+const userRoutes = require("./routes/userRoutes");
 
 // ==========================================
 // Load Environment Variables
@@ -48,6 +50,10 @@ app.use("/api/upload", uploadRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api/wishlist", wishlistRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/payments", paymentRoutes);
+app.use("/api/refunds", refundRoutes);
+app.use("/api/reviews", reviewRoutes);
+app.use("/api/users", userRoutes);
 
 // ==========================================
 // Root Endpoint
@@ -66,7 +72,8 @@ app.get("/", (req, res) => {
 // ==========================================
 
 app.get("/api/health", (req, res) => {
-    const isConnected = mongoose.connection.readyState === 1;
+    const isConnected =
+        mongoose.connection.readyState === 1;
 
     res.status(isConnected ? 200 : 503).json({
         success: isConnected,
@@ -83,9 +90,7 @@ app.get("/api/health", (req, res) => {
 // ==========================================
 // 404 Route Handler
 // ==========================================
-app.use("/api/payments", paymentRoutes);
-app.use("/api/refunds", refundRoutes);
-app.use("/api/reviews", reviewRoutes);
+
 app.use((req, res) => {
     res.status(404).json({
         success: false,
@@ -119,6 +124,7 @@ const PORT = process.env.PORT || 5001;
 const startServer = async () => {
     try {
         await connectDB();
+
         await Payment.createIndexes();
         await Review.createIndexes();
 
@@ -126,11 +132,16 @@ const startServer = async () => {
             console.log(
                 `CeylonCart server running on port ${PORT}`
             );
+
             console.log(`http://localhost:${PORT}`);
         });
 
     } catch (error) {
-        console.error("Failed to start server:", error.message);
+        console.error(
+            "Failed to start server:",
+            error.message
+        );
+
         process.exit(1);
     }
 };
