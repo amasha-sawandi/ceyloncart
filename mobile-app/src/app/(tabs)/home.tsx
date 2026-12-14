@@ -381,10 +381,10 @@ export default function HomeScreen() {
             <View style={styles.headerContent}>
               <View style={styles.brandRow}>
                 <View style={styles.logoIcon}>
-                  <Ionicons
-                    name="bag-handle"
-                    size={23}
-                    color="#ffffff"
+                  <Image
+                    source={require("../../../assets/branding/logo.svg.png")}
+                    style={{ width: 36, height: 36, borderRadius: 10 }}
+                    resizeMode="contain"
                   />
                 </View>
 
@@ -504,7 +504,7 @@ export default function HomeScreen() {
               <Ionicons
                 name="bag-handle-outline"
                 size={85}
-                color="rgba(255,255,255,0.85)"
+                color={THEME.colors.gold}
               />
             </View>
           </View>
@@ -627,7 +627,6 @@ export default function HomeScreen() {
 
                         <Text
                           style={styles.categoryName}
-                          numberOfLines={2}
                         >
                           {category.name}
                         </Text>
@@ -896,7 +895,7 @@ const styles = StyleSheet.create({
   },
 
   bannerLabel: {
-    color: "rgba(255,255,255,0.85)",
+    color: THEME.colors.gold,
     fontSize: 10,
     fontWeight: "700",
     letterSpacing: 1,
@@ -906,7 +905,7 @@ const styles = StyleSheet.create({
   bannerTitle: {
     fontSize: 29,
     fontWeight: "800",
-    color: "#ffffff",
+    color: THEME.colors.goldLight,
     lineHeight: 35,
   },
 
@@ -922,7 +921,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
-    backgroundColor: "#ffffff",
+    backgroundColor: THEME.colors.gold,
     borderRadius: 9,
     paddingHorizontal: 16,
     paddingVertical: 12,
@@ -974,7 +973,7 @@ const styles = StyleSheet.create({
   viewAllText: {
     fontSize: 13,
     fontWeight: "700",
-    color: THEME.colors.primary,
+    color: THEME.colors.goldDark,
   },
 
   categoryList: {
@@ -983,12 +982,12 @@ const styles = StyleSheet.create({
   },
 
   categoryCard: {
-    width: 100,
+    width: 135,
     alignItems: "center",
     backgroundColor: THEME.colors.surface,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: THEME.colors.border,
+    borderColor: THEME.colors.goldLight,
     padding: 12,
     gap: 10,
   },
@@ -1013,7 +1012,8 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: THEME.colors.text,
     textAlign: "center",
-    minHeight: 30,
+    minHeight: 48,
+    lineHeight: 16,
   },
 
   productGrid: {
@@ -1131,7 +1131,7 @@ const styles = StyleSheet.create({
   footerBrand: {
     fontSize: 19,
     fontWeight: "800",
-    color: THEME.colors.primary,
+    color: THEME.colors.goldDark,
   },
 
   footerText: {

@@ -35,12 +35,12 @@ export default function Header({
     pageTitles[location.pathname] || 'Seller Center'
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-20 items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 sm:px-8">
+    <header className="sticky top-0 z-30 flex min-h-20 items-center justify-between gap-4 border-b border-brand-gold/30 bg-white px-4 sm:px-8">
       <div className="flex items-center gap-4">
         <button
           onClick={onMenuClick}
           aria-label="Open navigation"
-          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+          className="rounded-lg p-2 text-slate-600 hover:bg-brand-light/40 lg:hidden"
         >
           <Menu size={24} />
         </button>
@@ -60,9 +60,9 @@ export default function Header({
         <button
           onClick={() => setShowProfile(!showProfile)}
           aria-expanded={showProfile}
-          className="flex items-center gap-3 rounded-xl p-2 hover:bg-slate-100"
+          className="flex items-center gap-3 rounded-xl p-2 hover:bg-brand-light/40"
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-900 font-semibold text-white">
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-dark font-semibold text-brand-gold">
             {user?.name?.charAt(0).toUpperCase() || 'S'}
           </div>
 
@@ -92,7 +92,7 @@ export default function Header({
             <Link
               to="/settings"
               onClick={() => setShowProfile(false)}
-              className="mt-2 flex items-center gap-3 rounded-lg p-3 text-sm text-slate-600 hover:bg-slate-100"
+              className="mt-2 flex items-center gap-3 rounded-lg p-3 text-sm text-slate-600 hover:bg-brand-light/40"
             >
               <UserRound size={18} />
               My Profile

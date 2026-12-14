@@ -100,7 +100,7 @@ export default function TabsLayout() {
         headerShown: false,
 
         tabBarActiveTintColor:
-          THEME.colors.primary,
+          THEME.colors.goldDark,
 
         tabBarInactiveTintColor:
           THEME.colors.textMuted,
@@ -151,7 +151,7 @@ export default function TabsLayout() {
               size={24}
               color={
                 focused
-                  ? THEME.colors.primary
+                  ? THEME.colors.goldDark
                   : THEME.colors.textMuted
               }
             />
@@ -176,7 +176,7 @@ export default function TabsLayout() {
               size={24}
               color={
                 focused
-                  ? THEME.colors.primary
+                  ? THEME.colors.goldDark
                   : THEME.colors.textMuted
               }
             />
@@ -203,7 +203,7 @@ export default function TabsLayout() {
               size={25}
               color={
                 focused
-                  ? THEME.colors.primary
+                  ? THEME.colors.goldDark
                   : THEME.colors.textMuted
               }
             />
@@ -230,7 +230,7 @@ export default function TabsLayout() {
               size={25}
               color={
                 focused
-                  ? THEME.colors.primary
+                  ? THEME.colors.goldDark
                   : THEME.colors.textMuted
               }
             />
@@ -255,7 +255,7 @@ export default function TabsLayout() {
               size={24}
               color={
                 focused
-                  ? THEME.colors.primary
+                  ? THEME.colors.goldDark
                   : THEME.colors.textMuted
               }
             />

@@ -1,7 +1,7 @@
 import { NavLink, useNavigate } from 'react-router-dom'
 
 import {
-  ShoppingBag,
+
   LayoutDashboard,
   Users,
   Package,
@@ -81,7 +81,7 @@ export default function Sidebar({
   }
 
   return (
-    <aside className="flex h-full w-64 flex-col bg-slate-950 text-white">
+    <aside className="flex h-full w-64 flex-col bg-brand-dark text-white">
 
       {/* Logo */}
 
@@ -89,12 +89,12 @@ export default function Sidebar({
 
         <div className="flex items-center gap-3">
 
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-slate-950">
-            <ShoppingBag size={25} />
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-gold text-brand-dark">
+            <img src="/branding/logo.svg" alt="CeylonCart" className="h-11 w-11 rounded-xl" />
           </div>
 
           <div>
-            <h1 className="text-xl font-bold tracking-tight">
+            <h1 className="text-xl font-bold text-brand-gold tracking-tight">
               CeylonCart
             </h1>
 
@@ -117,11 +117,11 @@ export default function Sidebar({
 
       {/* Admin Badge */}
 
-      <div className="mx-4 mt-5 flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-3 py-3">
+      <div className="mx-4 mt-5 flex items-center gap-2 rounded-lg border border-brand-gold/30 bg-brand-gold/10 px-3 py-3">
 
         <ShieldCheck
           size={19}
-          className="text-emerald-400"
+          className="text-brand-gold"
         />
 
         <span className="text-xs font-semibold text-slate-200">
@@ -134,7 +134,7 @@ export default function Sidebar({
 
       <nav className="flex-1 overflow-y-auto px-3 py-6">
 
-        <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-widest text-slate-500">
+        <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-widest text-brand-gold">
           Management
         </p>
 
@@ -151,8 +151,8 @@ export default function Sidebar({
                 className={({ isActive }) =>
                   `flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition ${
                     isActive
-                      ? 'bg-slate-700 text-white'
-                      : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                      ? 'bg-brand-gold text-brand-dark'
+                      : 'text-slate-300 hover:bg-brand-gold/10 hover:text-brand-gold'
                   }`
                 }
               >
@@ -173,7 +173,7 @@ export default function Sidebar({
 
         <div className="mb-4 flex items-center gap-3">
 
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-700 text-sm font-bold">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-gold text-brand-dark text-sm font-bold">
 
             {user?.name?.charAt(0).toUpperCase() || 'A'}
 

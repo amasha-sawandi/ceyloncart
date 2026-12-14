@@ -1,17 +1,29 @@
 @import "tailwindcss";
 
+@theme {
+  --color-brand-primary: #0f172a;
+  --color-brand-dark: #0f172a;
+  --color-brand-gold: #d4af37;
+  --color-brand-light: #f5e8c7;
+  --color-brand-background: #f8fafc;
+  --color-brand-surface: #ffffff;
+  --color-brand-secondary: #64748b;
+}
+
 @layer base {
   :root {
     font-family: Inter, Arial, sans-serif;
-    color: #1e293b;
+    color: #0f172a;
     background-color: #f8fafc;
     font-synthesis: none;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
 
-    --brand-primary: #334155;
+    --brand-primary: #0f172a;
     --brand-secondary: #64748b;
+    --brand-gold: #d4af37;
+    --brand-light: #f5e8c7;
     --brand-background: #f8fafc;
     --brand-surface: #ffffff;
     --brand-success: #16a34a;
@@ -52,5 +64,10 @@
   a {
     text-decoration: none;
     color: inherit;
+  }
+
+  ::selection {
+    background: #f5e8c7;
+    color: #0f172a;
   }
 }

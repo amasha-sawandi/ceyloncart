@@ -1,10 +1,8 @@
 import { useEffect } from "react";
+import { Platform } from "react-native";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-
-import {
-  SafeAreaProvider,
-} from "react-native-safe-area-context";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { useAuthStore } from "../store/authStore";
 import { THEME } from "../constants/theme";
@@ -23,6 +21,16 @@ export default function RootLayout() {
     void initialize();
   }, [initialize]);
 
+  useEffect(() => {
+    if (
+      Platform.OS === "web" &&
+      typeof document !== "undefined"
+    ) {
+      document.title =
+        "CeylonCart | Shop Smart. Live Better.";
+    }
+  }, []);
+
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
@@ -33,9 +41,9 @@ export default function RootLayout() {
         <Stack
           screenOptions={{
             headerShown: false,
+            title: "CeylonCart | Shop Smart. Live Better.",
             contentStyle: {
-              backgroundColor:
-                THEME.colors.background,
+              backgroundColor: THEME.colors.background,
             },
           }}
         />

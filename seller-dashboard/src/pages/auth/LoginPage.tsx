@@ -66,15 +66,15 @@ export default function LoginPage() {
 
       {/* Left Branding Section */}
 
-      <section className="hidden lg:flex flex-col justify-between bg-slate-900 text-white p-14">
+      <section className="hidden lg:flex flex-col justify-between bg-brand-dark text-white p-14">
 
         <div className="flex items-center gap-3">
-          <div className="rounded-xl bg-white/10 p-3">
+          <div className="rounded-xl bg-brand-gold/15 p-3 text-brand-gold">
             <Store size={28} />
           </div>
 
           <div>
-            <h1 className="text-2xl font-bold">
+            <h1 className="text-2xl font-bold text-brand-gold">
               CeylonCart
             </h1>
 
@@ -127,7 +127,7 @@ export default function LoginPage() {
                 key={item.title}
                 className="flex items-center gap-4"
               >
-                <div className="rounded-xl bg-white/10 p-4">
+                <div className="rounded-xl bg-brand-gold/15 p-4 text-brand-gold">
                   <item.icon size={24} />
                 </div>
 
@@ -159,7 +159,7 @@ export default function LoginPage() {
 
         <div className="w-full max-w-md">
 
-          <div className="mb-8 flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-900 text-white">
+          <div className="mb-8 flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-dark text-brand-gold">
             <Store size={30} />
           </div>
 
@@ -221,7 +221,7 @@ export default function LoginPage() {
                   autoComplete="email"
                   required
                   disabled={isLoading}
-                  className="w-full rounded-xl border border-slate-200 py-3.5 pl-12 pr-4 outline-none focus:border-slate-500 focus:ring-2 focus:ring-slate-200"
+                  className="w-full rounded-xl border border-slate-200 py-3.5 pl-12 pr-4 outline-none focus:border-brand-gold focus:ring-2 focus:ring-brand-light"
                 />
               </div>
             </div>
@@ -257,7 +257,7 @@ export default function LoginPage() {
                   autoComplete="current-password"
                   required
                   disabled={isLoading}
-                  className="w-full rounded-xl border border-slate-200 py-3.5 pl-12 pr-12 outline-none focus:border-slate-500 focus:ring-2 focus:ring-slate-200"
+                  className="w-full rounded-xl border border-slate-200 py-3.5 pl-12 pr-12 outline-none focus:border-brand-gold focus:ring-2 focus:ring-brand-light"
                 />
 
                 <button
@@ -284,7 +284,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={isLoading}
-              className="flex w-full items-center justify-center gap-3 rounded-xl bg-slate-900 py-4 font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
+              className="flex w-full items-center justify-center gap-3 rounded-xl bg-brand-dark py-4 font-semibold text-white transition hover:bg-brand-dark/90 disabled:opacity-60"
             >
               {isLoading ? (
                 <>

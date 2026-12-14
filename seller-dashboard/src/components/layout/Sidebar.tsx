@@ -1,5 +1,5 @@
 import {
-  Store,
+
   LayoutDashboard,
   Package,
   ShoppingCart,
@@ -70,17 +70,17 @@ export default function Sidebar({
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-slate-900 text-white transition-transform duration-300 lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-brand-dark text-white transition-transform duration-300 lg:translate-x-0 ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         <div className="flex items-center gap-3 border-b border-white/10 px-6 py-7">
-          <div className="rounded-xl bg-white/10 p-3">
-            <Store size={26} />
+          <div className="rounded-xl bg-brand-gold/15 p-3 text-brand-gold">
+            <img src="/branding/logo.svg" alt="CeylonCart" className="h-11 w-11 rounded-xl" />
           </div>
 
           <div>
-            <h1 className="text-xl font-bold">
+            <h1 className="text-xl font-bold text-brand-gold">
               CeylonCart
             </h1>
             <p className="text-xs text-slate-400">
@@ -98,7 +98,7 @@ export default function Sidebar({
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-7">
-          <p className="mb-4 px-3 text-xs font-semibold tracking-widest text-slate-500">
+          <p className="mb-4 px-3 text-xs font-semibold tracking-widest text-brand-gold">
             MAIN MENU
           </p>
 
@@ -111,7 +111,7 @@ export default function Sidebar({
                 className={({ isActive }) =>
                   `flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm font-medium transition ${
                     isActive
-                      ? 'bg-white text-slate-900'
+                      ? 'bg-brand-gold text-brand-dark'
                       : 'text-slate-300 hover:bg-white/10 hover:text-white'
                   }`
                 }
@@ -125,7 +125,7 @@ export default function Sidebar({
 
         <div className="border-t border-white/10 p-4">
           <div className="mb-4 flex items-center gap-3 rounded-xl bg-white/5 p-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-700 font-bold">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-gold text-brand-dark font-bold">
               {user?.name?.charAt(0).toUpperCase() || 'S'}
             </div>
 

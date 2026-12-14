@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+@theme {
+  --color-brand-primary: #0f172a;
+  --color-brand-dark: #0f172a;
+  --color-brand-gold: #d4af37;
+  --color-brand-light: #f5e8c7;
+  --color-brand-background: #f8fafc;
+  --color-brand-surface: #ffffff;
+  --color-brand-secondary: #64748b;
+}
+
 :root {
   font-family: Inter, Arial, sans-serif;
   color: #0f172a;
@@ -32,8 +42,7 @@ button:disabled {
   cursor: not-allowed;
 }
 
-@theme {
-  --color-brand-primary: #334155;
-  --color-brand-dark: #0f172a;
-  --color-brand-light: #f1f5f9;
+::selection {
+  background: #f5e8c7;
+  color: #0f172a;
 }

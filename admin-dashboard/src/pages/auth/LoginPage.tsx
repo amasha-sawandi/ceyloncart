@@ -108,20 +108,20 @@ export default function LoginPage() {
 
       {/* Left Branding Section */}
 
-      <section className="relative hidden overflow-hidden bg-slate-950 p-12 text-white lg:flex lg:flex-col lg:justify-between">
+      <section className="relative hidden overflow-hidden bg-brand-dark p-12 text-white lg:flex lg:flex-col lg:justify-between">
 
-        <div className="absolute -right-32 -top-32 h-96 w-96 rounded-full bg-slate-700/30 blur-3xl" />
+        <div className="absolute -right-32 -top-32 h-96 w-96 rounded-full bg-brand-gold/15 blur-3xl" />
 
-        <div className="absolute -bottom-32 -left-32 h-96 w-96 rounded-full bg-slate-600/20 blur-3xl" />
+        <div className="absolute -bottom-32 -left-32 h-96 w-96 rounded-full bg-brand-gold/10 blur-3xl" />
 
         <div className="relative flex items-center gap-3">
 
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white text-slate-950">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-gold text-brand-dark">
             <ShoppingBag size={26} />
           </div>
 
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">
+            <h1 className="text-2xl font-bold text-brand-gold tracking-tight">
               CeylonCart
             </h1>
 
@@ -161,7 +161,7 @@ export default function LoginPage() {
                 >
                   <Icon
                     size={24}
-                    className="mb-4 text-slate-300"
+                    className="mb-4 text-brand-gold"
                   />
 
                   <h3 className="text-sm font-semibold">
@@ -194,7 +194,7 @@ export default function LoginPage() {
 
           <div className="mb-8 flex items-center gap-3 lg:hidden">
 
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-900 text-white">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-dark text-brand-gold">
               <ShoppingBag size={24} />
             </div>
 
@@ -212,7 +212,7 @@ export default function LoginPage() {
 
           <div className="mb-8">
 
-            <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-200 text-slate-800">
+            <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-light text-brand-dark">
               <ShieldCheck size={30} />
             </div>
 
@@ -278,7 +278,7 @@ export default function LoginPage() {
                   autoComplete="username"
                   disabled={isLoading}
                   required
-                  className="w-full rounded-xl border border-slate-200 bg-white py-3.5 pl-12 pr-4 text-sm outline-none transition focus:border-slate-500 focus:ring-4 focus:ring-slate-200 disabled:opacity-60"
+                  className="w-full rounded-xl border border-slate-200 bg-white py-3.5 pl-12 pr-4 text-sm outline-none transition focus:border-brand-gold focus:ring-4 focus:ring-brand-light disabled:opacity-60"
                 />
 
               </div>
@@ -319,7 +319,7 @@ export default function LoginPage() {
                   autoComplete="current-password"
                   disabled={isLoading}
                   required
-                  className="w-full rounded-xl border border-slate-200 bg-white py-3.5 pl-12 pr-12 text-sm outline-none transition focus:border-slate-500 focus:ring-4 focus:ring-slate-200 disabled:opacity-60"
+                  className="w-full rounded-xl border border-slate-200 bg-white py-3.5 pl-12 pr-12 text-sm outline-none transition focus:border-brand-gold focus:ring-4 focus:ring-brand-light disabled:opacity-60"
                 />
 
                 <button
@@ -350,7 +350,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={isLoading}
-              className="flex w-full items-center justify-center gap-3 rounded-xl bg-slate-900 px-5 py-4 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
+              className="flex w-full items-center justify-center gap-3 rounded-xl bg-brand-dark px-5 py-4 text-sm font-semibold text-white transition hover:bg-brand-dark/90 disabled:opacity-60"
             >
 
               {isLoading ? (

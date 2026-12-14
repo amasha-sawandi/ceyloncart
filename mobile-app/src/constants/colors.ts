@@ -1,9 +1,14 @@
 export const COLORS = {
-  primary: "#F97316",
-  primaryDark: "#EA580C",
-  primaryLight: "#FFF7ED",
+  primary: "#0F172A",
+  primaryDark: "#020617",
+  primaryLight: "#F5E8C7",
 
-  secondary: "#0F172A",
+  secondary: "#D4AF37",
+
+  gold: "#D4AF37",
+  goldDark: "#92731B",
+  goldLight: "#F5E8C7",
+  navy: "#0F172A",
 
   white: "#FFFFFF",
   black: "#000000",
@@ -23,7 +28,7 @@ export const COLORS = {
   warning: "#F59E0B",
   info: "#2563EB",
 
-  rating: "#FBBF24",
+  rating: "#D4AF37",
   discount: "#EF4444",
 
   disabled: "#CBD5E1",
