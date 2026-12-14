@@ -1,3 +1,4 @@
+const catalogPrices = require("./catalogPrices");
 require("dotenv").config();
 
 const mongoose = require("mongoose");
@@ -191,14 +192,13 @@ async function seedCatalog() {
                 ) continue;
 
                 // Illustrative demo pricing, not live FX.
-                const price = Math.max(
-                    500,
-                    Math.round(item.price * 300 / 100) * 100
-                );
+                const discountPrice = catalogPrices[item.id];
 
-                const discountPrice = Math.round(
-                    price * 0.9 / 50
-                ) * 50;
+                if (!discountPrice) continue;
+
+                const price = Math.ceil(
+                    discountPrice / 0.9 / 100
+                ) * 100;
 
                 plannedProducts.push({
                     group,
