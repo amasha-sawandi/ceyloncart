@@ -23,6 +23,8 @@ import OrderDetailsPage from './pages/orders/OrderDetailsPage'
 import PaymentsPage from './pages/payments/PaymentsPage'
 import PaymentDetailsPage from './pages/payments/PaymentDetailsPage'
 
+import ReviewsPage from './pages/reviews/ReviewsPage'
+
 import ProtectedRoute from './routes/ProtectedRoute'
 import DashboardLayout from './components/layout/DashboardLayout'
 
@@ -122,12 +124,7 @@ export default function App() {
 
             <Route
               path="/reviews"
-              element={
-                <PlaceholderPage
-                  title="Review Management"
-                  description="Moderate marketplace customer reviews."
-                />
-              }
+              element={<ReviewsPage />}
             />
 
             <Route
