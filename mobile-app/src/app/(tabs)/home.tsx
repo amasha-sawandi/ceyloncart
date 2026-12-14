@@ -121,7 +121,7 @@ export default function HomeScreen() {
 
         productService.getProducts({
           page: 1,
-          limit: 12,
+          limit: 100,
         }),
       ]);
 
