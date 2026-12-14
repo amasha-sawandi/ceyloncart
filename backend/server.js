@@ -1,9 +1,13 @@
+require("dotenv").config();
+
 const express = require("express");
-const dotenv = require("dotenv");
 const cors = require("cors");
+const helmet = require("helmet");
+const { rateLimit } = require("express-rate-limit");
+const mongoose = require("mongoose");
+
 const Payment = require("./models/Payment");
 const Review = require("./models/Review");
-const mongoose = require("mongoose");
 
 const connectDB = require("./config/db");
 
@@ -19,25 +23,118 @@ const refundRoutes = require("./routes/refundRoutes");
 const reviewRoutes = require("./routes/reviewRoutes");
 const userRoutes = require("./routes/userRoutes");
 
-// ==========================================
-// Load Environment Variables
-// ==========================================
-
-dotenv.config();
-
-// ==========================================
-// Initialize Express Application
-// ==========================================
-
 const app = express();
 
+const isProduction = process.env.NODE_ENV === "production";
+
 // ==========================================
-// Middleware
+// Security Configuration
 // ==========================================
 
-app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.disable("x-powered-by");
+
+app.use(helmet({
+    strictTransportSecurity: isProduction ? undefined : false
+}));
+
+// ==========================================
+// CORS Configuration
+// ==========================================
+
+const developmentOrigins = [
+    "http://localhost:8081",
+    "http://localhost:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:8081",
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:5174"
+];
+
+const configuredOrigins = (
+    process.env.ALLOWED_ORIGINS || ""
+)
+    .split(",")
+    .map(origin => origin.trim())
+    .filter(Boolean);
+
+const allowedOrigins = new Set([
+    ...(!isProduction ? developmentOrigins : []),
+    ...configuredOrigins
+]);
+
+app.use(cors({
+    origin: (origin, callback) => {
+        if (!origin || allowedOrigins.has(origin)) {
+            return callback(null, true);
+        }
+
+        const error = new Error("Origin not allowed");
+        error.status = 403;
+
+        return callback(error);
+    },
+    methods: [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "OPTIONS"
+    ],
+    allowedHeaders: [
+        "Content-Type",
+        "Authorization"
+    ]
+}));
+
+// ==========================================
+// API Rate Limiting
+// ==========================================
+
+const apiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 1000,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    skip: (req) =>
+        req.path === "/health" ||
+        req.path === "/payments/payhere/notify",
+    message: {
+        success: false,
+        message: "Too many requests. Please try again later."
+    }
+});
+
+const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 20,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    message: {
+        success: false,
+        message: "Too many authentication attempts. Please try again later."
+    }
+});
+
+app.use("/api", apiLimiter);
+
+app.post("/api/auth/login", authLimiter);
+app.post("/api/auth/register", authLimiter);
+app.put("/api/auth/change-password", authLimiter);
+
+// ==========================================
+// Request Body Middleware
+// ==========================================
+
+app.use(express.json({
+    limit: "100kb"
+}));
+
+app.use(express.urlencoded({
+    extended: true,
+    limit: "100kb"
+}));
 
 // ==========================================
 // API Routes
@@ -68,7 +165,7 @@ app.get("/", (req, res) => {
 });
 
 // ==========================================
-// Health Check Endpoint
+// Health Check
 // ==========================================
 
 app.get("/api/health", (req, res) => {
@@ -88,7 +185,7 @@ app.get("/api/health", (req, res) => {
 });
 
 // ==========================================
-// 404 Route Handler
+// 404 Handler
 // ==========================================
 
 app.use((req, res) => {
@@ -103,15 +200,29 @@ app.use((req, res) => {
 // ==========================================
 
 app.use((err, req, res, next) => {
-    console.error("Server error:", err.message);
+    if (res.headersSent) {
+        return next(err);
+    }
 
-    const status = err.status === 400 ? 400 : 500;
+    const status = [400, 403, 413, 415].includes(err.status)
+        ? err.status
+        : 500;
+
+    if (status === 500) {
+        console.error("Internal server error");
+    }
+
+    const messages = {
+        400: "Invalid request",
+        403: "Request not allowed",
+        413: "Request body is too large",
+        415: "Unsupported media type",
+        500: "Internal server error"
+    };
 
     res.status(status).json({
         success: false,
-        message: status === 400
-            ? "Invalid request"
-            : "Internal server error"
+        message: messages[status]
     });
 });
 
@@ -134,12 +245,13 @@ const startServer = async () => {
             );
 
             console.log(`http://localhost:${PORT}`);
+            console.log("Security middleware enabled");
         });
 
     } catch (error) {
         console.error(
             "Failed to start server:",
-            error.message
+            error.name
         );
 
         process.exit(1);
