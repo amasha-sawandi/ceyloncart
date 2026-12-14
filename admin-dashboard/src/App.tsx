@@ -11,7 +11,6 @@ import { LoaderCircle } from 'lucide-react'
 
 import LoginPage from './pages/auth/LoginPage'
 import DashboardPage from './pages/dashboard/DashboardPage'
-import PlaceholderPage from './pages/dashboard/PlaceholderPage'
 
 import UsersPage from './pages/users/UsersPage'
 import ProductsPage from './pages/products/ProductsPage'
@@ -24,6 +23,7 @@ import PaymentsPage from './pages/payments/PaymentsPage'
 import PaymentDetailsPage from './pages/payments/PaymentDetailsPage'
 
 import ReviewsPage from './pages/reviews/ReviewsPage'
+import SettingsPage from './pages/settings/SettingsPage'
 
 import ProtectedRoute from './routes/ProtectedRoute'
 import DashboardLayout from './components/layout/DashboardLayout'
@@ -73,69 +73,31 @@ export default function App() {
           element={<Navigate to="/dashboard" replace />}
         />
 
-        <Route
-          path="/login"
-          element={<LoginPage />}
-        />
+        <Route path="/login" element={<LoginPage />} />
 
         <Route element={<ProtectedRoute />}>
 
           <Route element={<DashboardLayout />}>
 
-            <Route
-              path="/dashboard"
-              element={<DashboardPage />}
-            />
+            <Route path="/dashboard" element={<DashboardPage />} />
 
-            <Route
-              path="/users"
-              element={<UsersPage />}
-            />
+            <Route path="/users" element={<UsersPage />} />
 
-            <Route
-              path="/products"
-              element={<ProductsPage />}
-            />
+            <Route path="/products" element={<ProductsPage />} />
 
-            <Route
-              path="/categories"
-              element={<CategoriesPage />}
-            />
+            <Route path="/categories" element={<CategoriesPage />} />
 
-            <Route
-              path="/orders"
-              element={<OrdersPage />}
-            />
+            <Route path="/orders" element={<OrdersPage />} />
 
-            <Route
-              path="/orders/:id"
-              element={<OrderDetailsPage />}
-            />
+            <Route path="/orders/:id" element={<OrderDetailsPage />} />
 
-            <Route
-              path="/payments"
-              element={<PaymentsPage />}
-            />
+            <Route path="/payments" element={<PaymentsPage />} />
 
-            <Route
-              path="/payments/:id"
-              element={<PaymentDetailsPage />}
-            />
+            <Route path="/payments/:id" element={<PaymentDetailsPage />} />
 
-            <Route
-              path="/reviews"
-              element={<ReviewsPage />}
-            />
+            <Route path="/reviews" element={<ReviewsPage />} />
 
-            <Route
-              path="/settings"
-              element={
-                <PlaceholderPage
-                  title="Account Settings"
-                  description="Manage administrator account information."
-                />
-              }
-            />
+            <Route path="/settings" element={<SettingsPage />} />
 
           </Route>
 
